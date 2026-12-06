@@ -6,7 +6,7 @@ import {
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
-import { servePoeNinjaArtwork } from "./fixtures/poe-ninja-artwork";
+import { servePoeCdnArtwork } from "./fixtures/poe-cdn-artwork";
 import { RankingPage } from "./pages/ranking.page";
 
 test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previous leagues up to day 3 without low volume, ranked by the current league in Risers beside Fallers, nothing selected", async ({
@@ -126,7 +126,7 @@ test("each row shows the item's icon, name, Change, volume, a sparkline over the
     }),
   );
   const ranking = new RankingPage(page);
-  await servePoeNinjaArtwork(page);
+  await servePoeCdnArtwork(page);
 
   await ranking.goto({
     leagues: [rankBy.name, risersElsewhere.name, fallersElsewhere.name],
@@ -137,7 +137,7 @@ test("each row shows the item's icon, name, Change, volume, a sparkline over the
   const riserArtwork = ranking.itemArtwork(riser, "item-0");
   await expect(riserArtwork).toHaveJSProperty(
     "src",
-    "https://poe.ninja/gen/image/item-0.png",
+    "https://web.poecdn.com/gen/image/item-0.png",
   );
   await expect(riserArtwork).toHaveJSProperty("naturalWidth", 1);
   await expect(riser.getByText("item-0", { exact: true })).toBeVisible();
@@ -161,7 +161,7 @@ test("each row shows the item's icon, name, Change, volume, a sparkline over the
   const fallerArtwork = ranking.itemArtwork(faller, "item-2");
   await expect(fallerArtwork).toHaveJSProperty(
     "src",
-    "https://poe.ninja/gen/image/item-2.png",
+    "https://web.poecdn.com/gen/image/item-2.png",
   );
   await expect(fallerArtwork).toHaveJSProperty("naturalWidth", 1);
   await expect(faller.getByText("item-2", { exact: true })).toBeVisible();
@@ -189,7 +189,7 @@ test("each row shows the item's icon, name, Change, volume, a sparkline over the
   );
   await expect(overviewArtwork).toHaveJSProperty(
     "src",
-    "https://poe.ninja/gen/image/item-0.png",
+    "https://web.poecdn.com/gen/image/item-0.png",
   );
   await expect(overviewArtwork).toHaveJSProperty("naturalWidth", 1);
 });

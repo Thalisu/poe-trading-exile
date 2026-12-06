@@ -3,10 +3,11 @@ import type { CSSProperties } from "react";
 import type { ImagePath } from "@/lib/economy/types";
 import "./item-icon.css";
 
-const POE_NINJA_HOST = "https://poe.ninja";
+// poe.ninja lists artwork as a path on the official PoE CDN; the same path on poe.ninja's own host answers 404.
+const POE_CDN_HOST = "https://web.poecdn.com";
 
 /**
- * The item's poe.ninja artwork. An item stored before the store kept images has none until its next overview,
+ * The item's artwork, served by the PoE CDN. An item stored before the store kept images has none until its next overview,
  * so it wears its monogram on a tile whose hue is fixed by its name: the same item wears the same tile in every table and League.
  */
 export function ItemIcon(props: { name: string; image: ImagePath | null }) {
@@ -15,7 +16,7 @@ export function ItemIcon(props: { name: string; image: ImagePath | null }) {
     return (
       <Image
         className="item-icon item-icon-art"
-        src={new URL(image, POE_NINJA_HOST).href}
+        src={new URL(image, POE_CDN_HOST).href}
         alt={`${name} icon`}
         width={32}
         height={32}
