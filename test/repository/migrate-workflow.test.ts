@@ -14,13 +14,16 @@ const pushesMigrationsToHostedDatabase = (step: WorkflowStep): boolean => {
   if (!/(?:^|[\s;&|])(?:pnpm exec )?supabase db push\b/m.test(run)) {
     return false;
   }
-  const inlineUrl = new RegExp(
-    `--db-url[\\s=]+["']?${migrationsSecret.source}`,
-  ).test(run);
+  const inlineUrl = new RegExp(`--remote=["']?${migrationsSecret.source}`).test(
+    run,
+  );
   const envUrl =
-    /--db-url[\s=]+"?\$\{?MIGRATIONS_DATABASE_URL\}?"?/.test(run) &&
+    /--remote="?\$\{?MIGRATIONS_DATABASE_URL\}?"?/.test(run) &&
     migrationsSecret.test(String(step.env?.MIGRATIONS_DATABASE_URL ?? ""));
-  return inlineUrl || envUrl;
+  const confirmsWithoutTerminal =
+    /(?:^|\s)--yes\b/.test(run) ||
+    /^(?:1|true)$/i.test(String(step.env?.SUPABASE_YES ?? ""));
+  return (inlineUrl || envUrl) && confirmsWithoutTerminal;
 };
 
 const environmentName = (job: WorkflowJob | undefined): string | undefined =>

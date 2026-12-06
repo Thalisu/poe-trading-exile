@@ -111,6 +111,9 @@ jobs:
   mutation-testing:
     if: github.event_name == 'pull_request' && github.base_ref == 'production'
     runs-on: ubuntu-latest
+    # Stryker runs the DB-backed suite once per mutant; a Release diff measured
+    # ~5917 mutants. The cap turns a runaway run into a failure instead of 6h.
+    timeout-minutes: 180
     permissions:
       contents: read
       pull-requests: read
