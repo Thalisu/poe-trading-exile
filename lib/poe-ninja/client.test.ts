@@ -252,3 +252,44 @@ test("a request poe.ninja keeps answering 503 is given up after six attempts, an
     },
   });
 });
+
+test("an overview whose lines list an item its items do not, is rejected with a PoeNinjaError naming that line instead of being returned", async () => {
+  const { indexState: servedIndexState, economy } = oneLeagueScenario();
+  const [league] = indexStateSchema.parse(servedIndexState).economyLeagues;
+  const served = economy.Fragment.overview;
+  const [orphanLine] = served.lines;
+  const malformedScenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: servedIndexState,
+      economies: {
+        Covens: {
+          ...economy,
+          Fragment: {
+            ...economy.Fragment,
+            overview: {
+              ...served,
+              items: served.items.filter(({ id }) => id !== orphanLine.id),
+            },
+          },
+        },
+      },
+    },
+  };
+  const clock = fakeClock();
+  const poeNinja = fakePoeNinjaFetch({ scenario: malformedScenario, clock });
+  const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+
+  const failure = await client
+    .overview({ realm, league: league.name, type: "Fragment", etag: null })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  expect(failure).toBeInstanceOf(PoeNinjaError);
+  expect(failure).toMatchObject({
+    message: expect.stringContaining(
+      `line ${orphanLine.id} has no items entry`,
+    ),
+  });
+});

@@ -32,6 +32,19 @@ The migrations create `sync_writer` and `site_reader` as NOLOGIN roles with no p
 local test database built from the same migrations needs no secret. On the hosted project, give
 each role a login and a password once.
 
+When the three connection URLs below are already in a local `.env.production`, one command does
+steps 1 and 2 with the passwords those URLs carry:
+
+```
+pnpm db:enable-role-logins            # reads .env.production; pass another path to override
+```
+
+It connects with `MIGRATIONS_DATABASE_URL`, takes the `site_reader` password from `DATABASE_URL`
+and the `sync_writer` one from `SYNC_DATABASE_URL`, and sends the server only their SCRAM
+verifiers. It checks every variable before connecting, so a missing one changes no role.
+
+By hand:
+
 1. Connect with psql to the session pooler (port 5432) as `postgres.<project-ref>`.
 2. Run:
 

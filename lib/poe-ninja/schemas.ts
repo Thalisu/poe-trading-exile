@@ -60,7 +60,7 @@ export const overviewSchema = z
         id: itemIdSchema,
         name: z.string(),
         detailsId: detailsIdSchema,
-        image: imagePathSchema,
+        image: imagePathSchema.optional(),
       }),
     ),
   })
@@ -80,19 +80,21 @@ export const overviewSchema = z
         itemId: item.id,
         detailsId: item.detailsId,
         name: item.name,
-        image: item.image,
+        image: item.image ?? null,
       });
     }
     return {
       corePair: { primary: core.primary, secondary: core.secondary },
       items: [
         ...fromLines,
-        ...core.items.map(({ id, name, detailsId, image }) => ({
-          itemId: id,
-          detailsId,
-          name,
-          image,
-        })),
+        ...core.items
+          .filter(({ id }) => !fromLines.some(({ itemId }) => itemId === id))
+          .map(({ id, name, detailsId, image }) => ({
+            itemId: id,
+            detailsId,
+            name,
+            image,
+          })),
       ],
     };
   });

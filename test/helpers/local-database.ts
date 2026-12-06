@@ -56,6 +56,29 @@ export function localDatabase(
   return connection;
 }
 
+/**
+ * A session logged in as `role` with `password` on the unit tests' local database, the way the site or the sync job
+ * connects as its role; the caller ends it. Locally there is no pooler, so the user is the bare role name.
+ */
+export function localRoleSession({
+  role,
+  password,
+}: {
+  role: string;
+  password: string;
+}): postgres.Sql {
+  const url = new URL(localSupabaseDatabaseUrl);
+  return postgres({
+    host: url.hostname,
+    port: Number(url.port),
+    database: url.pathname.slice(1),
+    username: role,
+    password,
+    max: 1,
+    onnotice: () => {},
+  });
+}
+
 /** The local server's superuser: only a superuser may delete from `pg_statistic`, and `postgres` is not one. */
 function asLocalSuperuser(databaseUrl: string): string {
   const url = new URL(databaseUrl);

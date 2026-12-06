@@ -7,6 +7,7 @@ import {
   closeLocalDatabase,
   emptyLeagueTables,
   localDatabase,
+  localRoleSession,
   localSupabaseDatabaseUrl,
   withLocalServerLock,
 } from "@/test/helpers/local-database";
@@ -78,15 +79,7 @@ async function asLoggedInSiteReader<T>(
     await localDatabase().unsafe(
       `alter role site_reader with login password '${password}'`,
     );
-    const url = new URL(localSupabaseDatabaseUrl);
-    const session = postgres({
-      host: url.hostname,
-      port: Number(url.port),
-      database: url.pathname.slice(1),
-      username: "site_reader",
-      password,
-      max: 1,
-    });
+    const session = localRoleSession({ role: "site_reader", password });
     try {
       return await run(session);
     } finally {

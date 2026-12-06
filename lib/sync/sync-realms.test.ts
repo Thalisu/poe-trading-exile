@@ -1,13 +1,16 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { REALM_TYPES } from "@/lib/economy/realms";
+import { leagueDay } from "@/lib/economy/types";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import { connectStore } from "@/lib/store/league-store";
 import {
+  currencyEconomy,
   indexStateLeague,
   leagueEconomy,
   type PoeNinjaScenario,
   type Realm,
+  typeEconomy,
 } from "@/test/factories/poe-ninja";
 import { byHistoryKey, servedHistory } from "@/test/factories/served-history";
 import { fakeClock } from "@/test/mocks/clock";
@@ -18,7 +21,7 @@ import {
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { storedLeagues } from "@/test/helpers/stored-leagues";
-import { storedHistory } from "@/test/helpers/stored-rows";
+import { storedHistory, storedItemIds } from "@/test/helpers/stored-rows";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -235,4 +238,133 @@ test("a PoE 2 league poe.ninja stops listing stays stored with its Day 0 and eve
   const expected = servedHistory(economy, types);
   expect(expected.length).toBeGreaterThan(0);
   expect([...stored].sort(byHistoryKey)).toEqual(expected.sort(byHistoryKey));
+});
+
+test("a Currency overview that also lists the core currencies among its lines syncs, storing each core currency once with its history", async () => {
+  const leagues = { poe1: "Covens", poe2: "Runes of Aldur" } as const;
+  const coreIds = {
+    poe1: ["chaos", "divine"],
+    poe2: ["chaos", "divine", "exalted"],
+  };
+  const economyOf = (realm: Realm) => ({
+    ...leagueEconomy(realm, REALM_TYPES[realm]),
+    ...currencyEconomy(realm, { coreItemsAsLines: true }),
+  });
+  const economies = { poe1: economyOf("poe1"), poe2: economyOf("poe2") };
+  const scenario: PoeNinjaScenario = Object.fromEntries(
+    (["poe1", "poe2"] as const).map((realm) => [
+      realm,
+      {
+        indexState: {
+          economyLeagues: [indexStateLeague(realm, leagues[realm])],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: { [leagues[realm]]: economies[realm] },
+      },
+    ]),
+  );
+  const clock = fakeClock();
+  const poeNinja = fakePoeNinjaFetch({ scenario, clock });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+
+  try {
+    await syncRealms({
+      realms: ["poe1", "poe2"],
+      fetch: poeNinja.fetch,
+      clock,
+      store,
+    });
+  } finally {
+    await store.close();
+  }
+
+  for (const realm of ["poe1", "poe2"] as const) {
+    const itemIds = await storedItemIds(realm);
+    expect(itemIds.filter((id) => coreIds[realm].includes(id)).sort()).toEqual(
+      coreIds[realm],
+    );
+    const stored = await storedHistory({ realm, name: leagues[realm] });
+    const expected = servedHistory(economies[realm], REALM_TYPES[realm]);
+    expect(
+      expected.filter(({ itemId }) => coreIds[realm].includes(itemId)).length,
+    ).toBeGreaterThan(0);
+    expect([...stored].sort(byHistoryKey)).toEqual(expected.sort(byHistoryKey));
+  }
+});
+
+test("an overview listing items without an image syncs, storing those items with their history and no image while the others keep theirs", async () => {
+  const cases = {
+    poe1: {
+      league: "Covens",
+      type: "DivinationCard",
+      withoutImage: ["divinationcard-first", "divinationcard-second"],
+    },
+    poe2: {
+      league: "Runes of Aldur",
+      type: "Fragments",
+      withoutImage: ["fragments-first"],
+    },
+  } as const;
+  const economyOf = (realm: Realm) => ({
+    ...leagueEconomy(realm, REALM_TYPES[realm]),
+    ...typeEconomy(realm, cases[realm].type, {
+      withoutImage: cases[realm].withoutImage,
+    }),
+  });
+  const economies = { poe1: economyOf("poe1"), poe2: economyOf("poe2") };
+  const scenario: PoeNinjaScenario = Object.fromEntries(
+    (["poe1", "poe2"] as const).map((realm) => [
+      realm,
+      {
+        indexState: {
+          economyLeagues: [indexStateLeague(realm, cases[realm].league)],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: { [cases[realm].league]: economies[realm] },
+      },
+    ]),
+  );
+  const clock = fakeClock();
+  const poeNinja = fakePoeNinjaFetch({ scenario, clock });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+
+  try {
+    await syncRealms({
+      realms: ["poe1", "poe2"],
+      fetch: poeNinja.fetch,
+      clock,
+      store,
+    });
+
+    for (const realm of ["poe1", "poe2"] as const) {
+      const { type, league } = cases[realm];
+      const served = economies[realm][type].overview.items;
+      const [state] = await store.leagueStates({ realm });
+      if (state?.start.kind !== "known")
+        throw new Error(
+          "expected the synced League to have its Core pair and Day 0",
+        );
+      const inputs = await store.rankingInputs({
+        league: state.league,
+        type,
+        throughDay: leagueDay(2),
+        base: state.start.corePair.primary,
+      });
+      const items = inputs.kind === "read" ? inputs.items : [];
+      expect(items.map(({ itemId, image }) => ({ itemId, image }))).toEqual(
+        served.map(({ id, image }) => ({ itemId: id, image: image ?? null })),
+      );
+      expect(served.some(({ image }) => image === undefined)).toBe(true);
+
+      const stored = await storedHistory({ realm, name: league });
+      const expected = servedHistory(economies[realm], REALM_TYPES[realm]);
+      expect([...stored].sort(byHistoryKey)).toEqual(
+        expected.sort(byHistoryKey),
+      );
+    }
+  } finally {
+    await store.close();
+  }
 });
