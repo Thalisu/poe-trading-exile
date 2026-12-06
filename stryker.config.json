@@ -3,5 +3,6 @@
   "testRunner": "vitest",
   "plugins": ["@stryker-mutator/vitest-runner"],
   "coverageAnalysis": "perTest",
+  "ignoreStatic": true,
   "ignorePatterns": [".claude/**", "!.claude/testing-policy/**", "reports/**"]
 }

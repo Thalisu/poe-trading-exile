@@ -136,7 +136,7 @@ export async function runStryker({
     "--mutate",
     files.map(escapeGlob).join(","),
     "--reporters",
-    "json,clear-text",
+    "json,clear-text,progress-append-only",
   ]);
   if (code !== 0) throw new Error(`stryker exited ${code}`);
   let text: string;
