@@ -18,7 +18,7 @@ const imagePathOf = (path: string): ImagePath => {
   return image;
 };
 
-test("an item with an image path shows its poe.ninja artwork instead of the monogram", () => {
+test("an item with an image path shows its artwork from the PoE CDN instead of the monogram", () => {
   render(
     <ItemIcon
       name="Chaos Orb"
@@ -28,7 +28,7 @@ test("an item with an image path shows its poe.ninja artwork instead of the mono
 
   const icon = screen.getByRole("img", { name: "Chaos Orb icon" });
   expect(new URL(icon.getAttribute("src") ?? "", "http://localhost").href).toBe(
-    "https://poe.ninja/gen/image/chaos-orb.png",
+    "https://web.poecdn.com/gen/image/chaos-orb.png",
   );
   expect(screen.queryByText("CO")).toBeNull();
 });

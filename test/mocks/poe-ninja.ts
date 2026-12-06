@@ -35,7 +35,7 @@ export type Interruption = {
   times: number;
 };
 
-/** Cuts `league`'s sync run once with a 404 on the details request of `detailsId` in `type`. */
+/** Cuts `league`'s sync run once with a 403 on the details request of `detailsId` in `type`: an error the client does not retry and the sync does not skip. */
 export function cutDetailsRequest({
   league,
   type,
@@ -51,8 +51,31 @@ export function cutDetailsRequest({
       url.searchParams.get("league") === league &&
       url.searchParams.get("type") === type &&
       url.searchParams.get("id") === detailsId,
-    status: 404,
+    status: 403,
     times: 1,
+  };
+}
+
+/** Makes poe.ninja answer 404 to `league`'s details request of `detailsId` in `type`, for its first `times` requests (default 1): an item the sync skips. */
+export function missingDetails({
+  league,
+  type,
+  detailsId,
+  times = 1,
+}: {
+  league: string;
+  type: string;
+  detailsId: string;
+  times?: number;
+}): Interruption {
+  return {
+    matches: (url) =>
+      url.pathname.endsWith("/details") &&
+      url.searchParams.get("league") === league &&
+      url.searchParams.get("type") === type &&
+      url.searchParams.get("id") === detailsId,
+    status: 404,
+    times,
   };
 }
 

@@ -17,7 +17,7 @@ Current-price trackers show today and the last seven days. Trading Exile shows t
 ## How it works
 
 - Data comes from poe.ninja's economy API.
-- A single serial sync worker, a GitHub Actions job scheduled every 30 minutes, copies every economy league into a Supabase Postgres store at about one request per second, Ended leagues are frozen; the current league refreshes at most every 30 minutes.
+- A single serial sync worker, a GitHub Actions job scheduled every 4 hours, copies every economy league into a Supabase Postgres store at about one request per second. Ended leagues are frozen; the current league refreshes on each scheduled run.
 - The Next.js site runs on Vercel (cuz free) and only reads the store; it never calls poe.ninja.
 
 The domain terms (Realm, League, Day 0, League day, Window, Change, Index, Volume floor, …) are defined in [CONTEXT.md](CONTEXT.md). Product intent and principles are in [PRODUCT.md](PRODUCT.md).

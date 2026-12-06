@@ -9,6 +9,7 @@ import type {
 } from "@/lib/economy/types";
 import {
   createPoeNinjaClient,
+  PoeNinjaError,
   type Conditional,
   type Fetch,
 } from "@/lib/poe-ninja/client";
@@ -67,6 +68,14 @@ function dayZeroOf(
   return earliest;
 }
 
+function isMissing(error: unknown): boolean {
+  return (
+    error instanceof PoeNinjaError &&
+    error.failure.kind === "http" &&
+    error.failure.status === 404
+  );
+}
+
 /**
  * Reads each realm's poe.ninja index-state and stores its economy and old economy leagues,
  * leaving out private leagues and the permanent Standard and Hardcore leagues. For each stored
@@ -78,6 +87,8 @@ function dayZeroOf(
  * already stored in that pass and stores the rest. An ended league whose pass is complete is
  * never requested again. A current league's complete pass is followed by a new pass once
  * REFRESH_INTERVAL_MS has passed since it started.
+ * An item whose details poe.ninja answers 404 is skipped and left unstored: the run goes on, and the
+ * league's next pass requests it again. Any other failed request rejects and ends the run.
  */
 export async function syncRealms(args: {
   realms: readonly Realm[];
@@ -135,13 +146,19 @@ export async function syncRealms(args: {
               corePair = start.corePair;
           }
           for (const item of cursor.pending) {
-            const details = await client.details({
-              realm,
-              league: league.name,
-              type,
-              detailsId: item.detailsId,
-              etag: item.etag,
-            });
+            let details: Conditional<ItemDetails>;
+            try {
+              details = await client.details({
+                realm,
+                league: league.name,
+                type,
+                detailsId: item.detailsId,
+                etag: item.etag,
+              });
+            } catch (error) {
+              if (isMissing(error)) continue;
+              throw error;
+            }
             if (
               corePair !== undefined &&
               item.itemId === corePair.secondary &&

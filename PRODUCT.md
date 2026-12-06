@@ -27,8 +27,8 @@ Every league is measured from its own Day 0 (the first day of its Core pair's hi
 ## Operating Context
 
 - Data comes from poe.ninja's economy API (overview for item discovery, details for per-item daily history); see `docs/adr/0001`.
-- History is persisted in our own Supabase Postgres store; ended leagues are frozen, the current league refreshes at most every 30 minutes; see `docs/adr/0002`.
-- A single serial sync worker, a GitHub Actions job scheduled every 30 minutes, fetches about one request per second, so leagues can be partially synced; the screen reads only the store and shows sync progress for leagues still filling; see `docs/adr/0003`.
+- History is persisted in our own Supabase Postgres store; ended leagues are frozen, the current league refreshes on each scheduled sync run, every 4 hours; see `docs/adr/0002`.
+- A single serial sync worker, a GitHub Actions job scheduled every 4 hours, fetches about one request per second, so leagues can be partially synced; the screen reads only the store and shows sync progress for leagues still filling; see `docs/adr/0003`.
 - The site runs on Vercel and only reads the store; the store is Supabase Postgres; the worker runs on GitHub Actions; see `docs/adr/0004`.
 
 ## Capabilities and Constraints

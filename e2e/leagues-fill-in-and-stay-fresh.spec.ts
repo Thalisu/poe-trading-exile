@@ -24,10 +24,9 @@ test("a first open with no League synced for the Realm says the first sync is on
 }) => {
   const ranking = new RankingPage(page);
   const nothingSynced = page
-    .getByText(
-      "No leagues synced yet. The first sync starts within 30 minutes.",
-      { exact: true },
-    )
+    .getByText("No leagues synced yet. The first sync starts within 4 hours.", {
+      exact: true,
+    })
     .filter({ visible: true });
 
   // The ranking flows seed poe1 too, so it is emptied only once their seeds are gone, and stays closed to new seeds while the page renders.

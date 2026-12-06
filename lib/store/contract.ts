@@ -64,7 +64,7 @@ export type PendingItem = {
 export type PivotHistory = {
   readonly itemId: ItemId;
   readonly name: string;
-  /** The item's image on poe.ninja's host; null for an item stored before the store kept images, until its next overview. */
+  /** The item's image path on the PoE CDN; null for an item stored before the store kept images, until its next overview. */
   readonly image: ImagePath | null;
   /** Days from Day 0 through Day 0 + throughDay, ascending. */
   readonly points: readonly HistoryPoint[];
