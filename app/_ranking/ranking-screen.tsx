@@ -61,7 +61,7 @@ export async function RankingScreen(props: {
       {status.leagues.kind === "none" ? (
         <div className="empty">
           <p className="empty-title">
-            No leagues synced yet. The first sync starts within 30 minutes.
+            No leagues synced yet. The first sync starts within 4 hours.
           </p>
         </div>
       ) : rankByStatus?.history.kind === "waiting-for-day-zero" ? (

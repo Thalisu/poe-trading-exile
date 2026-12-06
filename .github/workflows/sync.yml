@@ -6,7 +6,7 @@ name: sync
 
 on:
   schedule:
-    - cron: "7,37 * * * *" # every 30 minutes, off the top of the hour, when GitHub drops and delays schedule events most
+    - cron: "7 */4 * * *" # every 4 hours, off the top of the hour, when GitHub drops and delays schedule events most
   workflow_dispatch:
 
 concurrency:
