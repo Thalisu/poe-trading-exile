@@ -39,4 +39,4 @@ jobs:
       - name: Apply migrations
         env:
           MIGRATIONS_DATABASE_URL: ${{ secrets.MIGRATIONS_DATABASE_URL }}
-        run: pnpm exec supabase db push --db-url "$MIGRATIONS_DATABASE_URL"
+        run: pnpm exec supabase db push --remote="$MIGRATIONS_DATABASE_URL" --yes
