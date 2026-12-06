@@ -42,7 +42,8 @@ export type OverviewItem = {
   readonly itemId: ItemId;
   readonly detailsId: DetailsId;
   readonly name: string;
-  readonly image: ImagePath;
+  /** Null when poe.ninja's overview lists the item without an image. */
+  readonly image: ImagePath | null;
 };
 
 export type HistoryPoint = {

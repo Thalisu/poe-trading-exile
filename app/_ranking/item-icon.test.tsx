@@ -10,10 +10,12 @@ afterEach(cleanup);
 const imagePathOf = (path: string): ImagePath => {
   const { overview } = typeEconomy("poe1", "Fragment").Fragment;
   const [first, ...rest] = overview.items;
-  return overviewSchema.parse({
+  const { image } = overviewSchema.parse({
     ...overview,
     items: [{ ...first, image: path }, ...rest],
-  }).items[0].image;
+  }).items[0];
+  if (image === null) throw new Error(`${path} parsed without an image`);
+  return image;
 };
 
 test("an item with an image path shows its poe.ninja artwork instead of the monogram", () => {

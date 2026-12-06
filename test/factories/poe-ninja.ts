@@ -18,7 +18,8 @@ export type IndexState = {
 export type ExchangeItem = {
   id: string;
   name: string;
-  image: string;
+  /** Absent on the items poe.ninja lists without an image, e.g. every PoE 1 DivinationCard. */
+  image?: string;
   category: string;
   detailsId: string;
 };
@@ -314,6 +315,7 @@ type EconomyOptions = {
  * Every item, core included, has details; the type's own items trade at `rate`, distinct per type when
  * the caller passes distinct rates, while core items carry the same history as in `currencyEconomy`.
  * `extraItems` adds items of the type after its own two, each a line trading at the next distinct rate.
+ * `withoutImage` lists the type's own items (by item id) poe.ninja serves with no `image` field.
  */
 export function typeEconomy(
   realm: Realm,
@@ -321,6 +323,7 @@ export function typeEconomy(
   options: EconomyOptions & {
     rate?: number;
     extraItems?: { id: string; name: string; detailsId: string }[];
+    withoutImage?: readonly string[];
   } = {},
 ): Record<string, TypeEconomy> {
   const firstDay = options.firstDay ?? "2026-11-20";
@@ -334,7 +337,9 @@ export function typeEconomy(
     ...(options.extraItems ?? []).map(({ id, name, detailsId }) =>
       exchangeItem(id, name, detailsId, type),
     ),
-  ];
+  ].map(({ image, ...item }) =>
+    options.withoutImage?.includes(item.id) ? item : { ...item, image },
+  );
   const details: Record<string, ExchangeDetails> = {};
   for (const item of core.items) {
     details[item.detailsId] = itemDetails(
