@@ -20,6 +20,7 @@
     "sync": "tsx worker/sync.ts",
     "test:coverage": "c8 pnpm test",
     "gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/gate.ts",
+    "db:enable-role-logins": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/db/enable-role-logins.ts",
     "rulesets:apply": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/rules/apply.ts"
   },
   "dependencies": {
