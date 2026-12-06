@@ -87,12 +87,14 @@ export const overviewSchema = z
       corePair: { primary: core.primary, secondary: core.secondary },
       items: [
         ...fromLines,
-        ...core.items.map(({ id, name, detailsId, image }) => ({
-          itemId: id,
-          detailsId,
-          name,
-          image,
-        })),
+        ...core.items
+          .filter(({ id }) => !fromLines.some(({ itemId }) => itemId === id))
+          .map(({ id, name, detailsId, image }) => ({
+            itemId: id,
+            detailsId,
+            name,
+            image,
+          })),
       ],
     };
   });

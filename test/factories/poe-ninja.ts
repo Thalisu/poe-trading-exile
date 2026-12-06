@@ -218,11 +218,13 @@ function itemDetails(
  * `firstDayByItem` moves the history start of the items it names (by item id), e.g. a late item.
  * `extraItems` adds ordinary Currency items after Orb of Alchemy, each a line with details of its own rate,
  * e.g. PoE 1's Exalted Orb, which is not part of that realm's Core pair.
+ * `coreItemsAsLines` also lists every core item among `lines` and `items`, as poe.ninja's Currency overview now does.
  */
 export function currencyEconomy(
   realm: Realm,
   options: EconomyOptions & {
     extraItems?: { id: string; name: string; detailsId: string }[];
+    coreItemsAsLines?: boolean;
   } = {},
 ): Record<string, TypeEconomy> {
   const firstDay = options.firstDay ?? "2026-11-20";
@@ -252,6 +254,7 @@ export function currencyEconomy(
       0.003 * (index + 1),
     );
   });
+  const coreLines = options.coreItemsAsLines ? core.items : [];
   return {
     Currency: {
       overview: {
@@ -276,8 +279,17 @@ export function currencyEconomy(
             maxVolumeRate: 1 / (0.003 * (index + 1)),
             sparkline: { totalChange: 0, data: [0, 0, 0] },
           })),
+          ...coreLines.map((item) => ({
+            id: item.id,
+            primaryValue: item.id === core.primary ? 1 : 0.0009211,
+            volumePrimaryValue: 1,
+            maxVolumeCurrency:
+              item.id === core.primary ? core.secondary : core.primary,
+            maxVolumeRate: 1,
+            sparkline: { totalChange: 0, data: [0, 0, 0] },
+          })),
         ],
-        items: [alch, ...extras],
+        items: [alch, ...extras, ...coreLines],
       },
       details,
     },
