@@ -66,8 +66,8 @@ As many copies of one divination card as its stack size, the amount turned in fo
 _Avoid_: stack (for the turn-in amount)
 
 **Card profit**:
-A divination card's reward rate times the reward quantity, minus the cost of its **Full set**, on the current **League**'s latest synced day, in the **Base currency**.
-_Avoid_: card margin, flip
+A divination card's reward rate times the reward quantity, minus the cost of its **Full set**, on the latest known prices of the current **League**, in the **Base currency**. A card whose own price or whose reward's price is more than 24 hours old has no **Card profit**: it shows "no data".
+_Avoid_: card margin, flip, daily profit
 
 ## Relationships
 
