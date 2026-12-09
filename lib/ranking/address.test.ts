@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import { REALM_TYPES } from "@/lib/economy/realms";
 import { leagueDay } from "@/lib/economy/types";
 import { selectionHref, type AddressParams } from "@/lib/ranking/address";
@@ -57,9 +58,11 @@ function reopen(
   selection: RankingSelection,
   change: SelectionChange,
 ): Promise<RankingSelection> {
-  const params = addressParams(selectionHref({ selection, change }));
-  const realm = params.realm === "poe2" ? "poe2" : "poe1";
-  return readSelection({ reader, realm, params });
+  const href = selectionHref({ selection, change });
+  const segment = new URL(href, "https://trading.example").pathname.slice(1);
+  if (segment !== "poe1" && segment !== "poe2")
+    throw new Error(`expected an Exchange page path, got ${href}`);
+  return readSelection({ reader, realm: segment, params: addressParams(href) });
 }
 
 test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and League day N from the address written for a selection', async () => {
@@ -324,6 +327,56 @@ test("selects no League once the last selected League is unchecked, so the ranki
     expect(await readRanking({ reader, query: unchecked.query })).toEqual({
       kind: "nothing-selected",
     });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test("writes the address after any control change under the same Realm's Exchange page with no realm parameter", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+
+    const realms: readonly Realm[] = ["poe1", "poe2"];
+    for (const realm of realms) {
+      const selection = await readSelection({ reader, realm, params: {} });
+      if (selection.query.leagues.kind !== "some")
+        throw new Error(`expected default Leagues to be selected in ${realm}`);
+      const unselected = [
+        ...selection.leagues.current,
+        ...selection.leagues.ended,
+      ].find(({ checked }) => !checked);
+      if (unselected === undefined)
+        throw new Error(
+          `expected a League left out of the default selection in ${realm}`,
+        );
+      const changes: readonly SelectionChange[] = [
+        { kind: "base", base: "chaos" },
+        { kind: "type", type: REALM_TYPES[realm][1] },
+        { kind: "check", league: unselected.name },
+        { kind: "uncheck", league: selection.query.leagues.rankBy },
+        { kind: "rank-by", league: unselected.name },
+        { kind: "up-to", day: leagueDay(7) },
+        { kind: "low-volume", lowVolume: "shown" },
+        { kind: "open", item: BASE_CURRENCY_ITEMS.chaos },
+        { kind: "close" },
+      ];
+      for (const change of changes) {
+        const address = new URL(
+          selectionHref({ selection, change }),
+          "https://trading.example",
+        );
+        expect(
+          {
+            path: address.pathname,
+            realm: address.searchParams.getAll("realm"),
+          },
+          `${realm} ${change.kind}`,
+        ).toEqual({ path: `/${realm}`, realm: [] });
+      }
+    }
   } finally {
     await reader.close();
     await store.close();

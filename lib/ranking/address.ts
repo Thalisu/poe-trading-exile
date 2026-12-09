@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { leagueDay, type LeagueDay } from "@/lib/economy/types";
+import { realmPagePath } from "@/lib/site/realm-pages";
 import type { RankingSelection } from "@/lib/ranking/contract";
 import {
   leaguesAfter,
@@ -47,7 +48,8 @@ export function readAddress(params: AddressParams) {
 }
 
 /**
- * The address of the selection after one change. readSelection on it, with the store unchanged, reopens that selection.
+ * The address of the selection after one change, under the Exchange page of selection.query.realm (of change.realm for a Realm
+ * switch) and never writing a realm parameter. readSelection on it, with the store unchanged, reopens that selection.
  * A Realm switch omits the Leagues and "Rank by", so they read as the new Realm's defaults, and closes the overview, since the
  * other Realm holds other items. Every other change keeps the open item, which stays open while it is a visible row.
  */
@@ -99,7 +101,7 @@ export function selectionHref({
       return _exhaustive;
     }
   }
-  const search = new URLSearchParams({ realm, base, type });
+  const search = new URLSearchParams({ base, type });
   if (writesLeagues) {
     if (names.length === 0) search.append("league", "");
     for (const name of names) search.append("league", name);
@@ -108,5 +110,5 @@ export function selectionHref({
   search.set("upTo", String(upTo));
   search.set("lowVolume", lowVolume);
   if (item !== undefined) search.set("item", item);
-  return `?${search}`;
+  return `${realmPagePath({ realm, page: "exchange" })}?${search}`;
 }

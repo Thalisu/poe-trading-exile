@@ -23,3 +23,10 @@ export function realmPages({
 }): readonly RealmPageRef[] {
   return REALM_PAGES[realm].map((page) => ({ realm, page }) as RealmPageRef);
 }
+
+/** The route of one page: "/poe1" for Exchange, "/poe1/stash" for the others. */
+export function realmPagePath(ref: RealmPageRef): string {
+  return ref.page === "exchange"
+    ? `/${ref.realm}`
+    : `/${ref.realm}/${ref.page}`;
+}
