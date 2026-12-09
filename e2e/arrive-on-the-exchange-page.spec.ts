@@ -274,3 +274,50 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
   );
   ranking.expectAddressOnExchangePage("poe2", "picking Divine on PoE 2");
 });
+
+test("an address under an unknown Realm, bare or carrying a selection, shows the not-found page and no ranking", async ({
+  page,
+  seedLeague,
+}) => {
+  // A PoE 1 League with rows, so a fallback to PoE 1's data would put a ranking on screen.
+  const poe1League = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(currentDay),
+      histories: oneRiserOneFaller,
+    }),
+  );
+  const ranking = new RankingPage(page);
+  const selection = new URLSearchParams({
+    league: poe1League.name,
+    rankBy: poe1League.name,
+  });
+
+  for (const address of ["/poe3", `/poe3?${selection.toString()}`]) {
+    await page.goto(address);
+
+    await expect(
+      page.getByRole("heading", {
+        name: "This page could not be found.",
+        exact: true,
+      }),
+      `${address} shows the not-found page`,
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "404", exact: true }),
+    ).toBeVisible();
+    await expect(
+      ranking.controls,
+      `${address} shows no ranking controls`,
+    ).toHaveCount(0);
+    for (const title of ["Risers", "Fallers"] as const) {
+      await expect(
+        ranking.table(title),
+        `${address} shows no ${title} table`,
+      ).toHaveCount(0);
+    }
+  }
+});
