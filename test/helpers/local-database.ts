@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import postgres from "postgres";
@@ -188,6 +188,35 @@ export async function withLocalServerLock<T>(
   } finally {
     await server.end();
   }
+}
+
+/**
+ * Runs `run` on a session logged in as `site_reader`, the way the site connects, handing it that session and the URL of
+ * the same login for code that opens its own connection; the caller's connections on that URL must end inside `run`.
+ * The migrations create site_reader NOLOGIN and a role's own settings apply only to a session that logs in as it, never
+ * to `set role`: this promotes it the way docs/hosting.md does on the hosted project, with a throwaway password, and
+ * demotes it again afterwards. The role is server-wide, unlike each Stryker worker's database: the lock keeps two
+ * workers from swapping its password or demoting it under each other's session.
+ */
+export async function asLoggedInSiteReader<T>(
+  run: (session: postgres.Sql, databaseUrl: string) => Promise<T>,
+): Promise<T> {
+  return withLocalServerLock("site_reader login", async () => {
+    const password = randomUUID();
+    await localDatabase().unsafe(
+      `alter role site_reader with login password '${password}'`,
+    );
+    const databaseUrl = new URL(localSupabaseDatabaseUrl);
+    databaseUrl.username = "site_reader";
+    databaseUrl.password = password;
+    const session = localRoleSession({ role: "site_reader", password });
+    try {
+      return await run(session, databaseUrl.toString());
+    } finally {
+      await session.end();
+      await localDatabase()`alter role site_reader with nologin password null`;
+    }
+  });
 }
 
 /**

@@ -43,15 +43,11 @@ export async function queryRankingInputs(
     }[]
   >`
     with l as (
-      select realm, name, core_primary, day_zero from leagues
+      select realm, name, core_primary, day_zero, last_day from leagues
       where realm = ${league.realm} and name = ${league.name}
     )
     select l.core_primary as pivot, to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
-      to_char(coalesce(
-        -- array[realm, league] is the key of item_history_league_last_day; plain equalities cannot use it.
-        (select max(m.day) from item_history m where array[m.realm, m.league] = array[l.realm, l.name]),
-        l.day_zero
-      ), 'YYYY-MM-DD') as "lastDay",
+      to_char(coalesce(l.last_day, l.day_zero), 'YYYY-MM-DD') as "lastDay",
       (select coalesce(json_agg(json_build_object('day', to_char(b.day, 'YYYY-MM-DD'), 'rate', b.rate, 'volume', b.volume) order by b.day), '[]'::json)
         from item_history b
         where b.realm = l.realm and b.league = l.name and b.item_id = ${base} and b.pair = l.core_primary
