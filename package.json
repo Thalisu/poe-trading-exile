@@ -17,6 +17,8 @@
     "test:e2e": "playwright test --pass-with-no-tests",
     "db:start": "supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
     "db:reset": "supabase db reset",
+    "db:seed:pull": "bash scripts/db/prod-seed.sh pull",
+    "db:seed": "bash scripts/db/prod-seed.sh load",
     "sync": "tsx worker/sync.ts",
     "test:coverage": "c8 pnpm test",
     "gate": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ci/gate.ts",
