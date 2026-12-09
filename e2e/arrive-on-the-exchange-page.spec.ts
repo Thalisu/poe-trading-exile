@@ -112,3 +112,53 @@ test("an old link to the site root carrying the PoE 2 realm, a League, its Rank 
     },
   );
 });
+
+test("a PoE 1 address carrying the PoE 2 realm in its query shows PoE 1's Exchange page and ignores the parameter", async ({
+  page,
+  seedLeague,
+  withSoleLeagues,
+}) => {
+  const ranking = new RankingPage(page);
+
+  await withSoleLeagues(
+    poe1CurrentAndPrevious(),
+    "PoE 1 default",
+    async ([current, previous]) => {
+      // Seeded once PoE 1 is held, so every flow takes the PoE 1 lock before the PoE 2 one and none waits on the other.
+      // Its items move the other way, so its ranking would not pass for PoE 1's.
+      const poe2League = await seedLeague(
+        leagueWithItems({
+          realm: "poe2",
+          standing: "current",
+          listed: 2,
+          synced: 2,
+          start: known(currentDay),
+          histories: [daily([1, 0.9, 0.8, 0.75]), daily([1, 1.1, 1.2, 1.3])],
+          itemPrefix: "poe2-item",
+        }),
+      );
+
+      await page.goto("/poe1?realm=poe2");
+
+      await ranking.untilInteractive();
+      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(
+        ranking.typeSelect.getByRole("option", {
+          name: "Divination Card",
+          exact: true,
+        }),
+      ).toBeAttached();
+      await expect(
+        ranking.typeSelect.getByRole("option", { name: "Runes", exact: true }),
+      ).toHaveCount(0);
+      await ranking.expectSelection(poe1Defaults(current, previous));
+      const leagues = await ranking.openLeagues();
+      await expect(
+        leagues.getByRole("checkbox", { name: current.name, exact: true }),
+      ).toBeVisible();
+      await expect(
+        leagues.getByRole("checkbox", { name: poe2League.name, exact: true }),
+      ).toHaveCount(0);
+    },
+  );
+});
