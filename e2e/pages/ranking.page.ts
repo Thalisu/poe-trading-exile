@@ -128,6 +128,22 @@ export class RankingPage {
     });
   }
 
+  /**
+   * Asserts the address is `realm`'s Exchange page, `/{realm}`, and its query carries no realm parameter; `after` names the
+   * step that led here, for the failure message. Reads the address once, so it follows a settle point on that step's change.
+   */
+  expectAddressOnExchangePage(realm: Realm, after: string): void {
+    const address = new URL(this.page.url());
+    expect(
+      address.pathname,
+      `the address stays on ${realm}'s Exchange page after ${after}`,
+    ).toBe(`/${realm}`);
+    expect(
+      address.searchParams.has("realm"),
+      `the address carries no realm parameter after ${after}`,
+    ).toBe(false);
+  }
+
   /** The radio of `option` in the controls' segmented choice under `legend`, such as Realm or Base currency. */
   segment(legend: string, option: string): Locator {
     return this.controls

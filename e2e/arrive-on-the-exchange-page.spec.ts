@@ -162,3 +162,115 @@ test("a PoE 1 address carrying the PoE 2 realm in its query shows PoE 1's Exchan
     },
   );
 });
+
+test("each control change on PoE 1's Exchange page, and one on PoE 2's after the Realm switch, keeps the address under that Realm's Exchange page with no realm parameter", async ({
+  page,
+  seedLeague,
+}) => {
+  // item-0 rises and item-1 falls in Currency in both Leagues; item-2 and item-3 do the same in Essence, so an Essence ranking
+  // still holds rows. Chaos stays at a hundredth of a Divine, so the Chaos Base currency still ranks them.
+  const essenceToo = {
+    realm: "poe1",
+    listed: 4,
+    synced: 4,
+    types: ["Currency", "Currency", "Essence", "Essence"],
+    histories: [...oneRiserOneFaller, ...oneRiserOneFaller],
+    secondaryHistory: daily([0.01, 0.01, 0.01, 0.01]),
+  } as const;
+  const current = await seedLeague(
+    leagueWithItems({
+      ...essenceToo,
+      standing: "current",
+      start: known(currentDay),
+    }),
+  );
+  const previous = await seedLeague(
+    leagueWithItems({
+      ...essenceToo,
+      standing: "ended",
+      start: known(previousDay),
+    }),
+  );
+  // Seeded once PoE 1 is held, so every flow takes the PoE 1 lock before the PoE 2 one and none waits on the other.
+  await seedLeague(
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(currentDay),
+      histories: oneRiserOneFaller,
+      itemPrefix: "poe2-item",
+    }),
+  );
+  const ranking = new RankingPage(page);
+
+  await ranking.goto({
+    leagues: [current.name, previous.name],
+    rankBy: current.name,
+  });
+
+  // Each change writes the address the next one builds on, so each waits for its own to land before the address is read.
+  await ranking.segment("Base currency", "Chaos").click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("base") === "chaos",
+  );
+  ranking.expectAddressOnExchangePage("poe1", "picking Chaos");
+
+  await ranking.typeSelect.selectOption({ label: "Essence" });
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("type") === "Essence",
+  );
+  ranking.expectAddressOnExchangePage("poe1", "picking Essence");
+
+  const leagues = await ranking.openLeagues();
+  await leagues
+    .getByRole("checkbox", { name: previous.name, exact: true })
+    .uncheck();
+  await expect(page).toHaveURL(
+    (url) => !url.searchParams.getAll("league").includes(previous.name),
+  );
+  ranking.expectAddressOnExchangePage("poe1", "unchecking a League");
+
+  await leagues
+    .getByRole("checkbox", { name: previous.name, exact: true })
+    .check();
+  await expect(page).toHaveURL((url) =>
+    url.searchParams.getAll("league").includes(previous.name),
+  );
+  ranking.expectAddressOnExchangePage("poe1", "checking a League");
+  await page.keyboard.press("Escape");
+  await expect(leagues).toBeHidden();
+
+  await ranking.upToDay.fill("2");
+  await expect(page).toHaveURL((url) => url.searchParams.get("upTo") === "2");
+  ranking.expectAddressOnExchangePage("poe1", '"Up to day" 2');
+
+  await ranking.toggleLowVolume();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("lowVolume") === "shown",
+  );
+  ranking.expectAddressOnExchangePage("poe1", "showing low volume");
+
+  await ranking.rankByTab(previous.name).click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("rankBy") === previous.name,
+  );
+  ranking.expectAddressOnExchangePage("poe1", `"Rank by" ${previous.name}`);
+
+  await ranking.itemRow("Risers", "item-2").click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("item") === "item-2",
+  );
+  ranking.expectAddressOnExchangePage("poe1", "opening item-2's row");
+
+  await ranking.segment("Realm", "PoE 2").click();
+  await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+  ranking.expectAddressOnExchangePage("poe2", "switching the Realm to PoE 2");
+
+  await ranking.segment("Base currency", "Divine").click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("base") === "divine",
+  );
+  ranking.expectAddressOnExchangePage("poe2", "picking Divine on PoE 2");
+});
