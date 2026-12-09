@@ -19,6 +19,7 @@ import {
   emptyLeagueTables,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
+import { syncBothRealms } from "@/test/helpers/sync-both-realms";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -62,7 +63,11 @@ test("reads an address with no selections as PoE 1, Divine, Currency, the curren
       expect(stored.start.kind).toBe("known");
     }
 
-    const { query } = await readSelection({ reader, params: {} });
+    const { query } = await readSelection({
+      reader,
+      realm: "poe1",
+      params: {},
+    });
 
     expect({
       realm: query.realm,
@@ -136,7 +141,11 @@ test('lists a Realm\'s Leagues in a "Current" group and an "Ended" group, each h
       expect(stored.start).toMatchObject({ kind: "known", dayZero: firstDay });
     }
 
-    const { leagues } = await readSelection({ reader, params: {} });
+    const { leagues } = await readSelection({
+      reader,
+      realm: "poe1",
+      params: {},
+    });
 
     expect(leagues).toEqual({
       current: [
@@ -201,7 +210,11 @@ test('bounds "Up to day" from League day 1 to the last League day of the longest
       expect(stored.start).toMatchObject({ kind: "known", dayZero: firstDay });
     }
 
-    const selection = await readSelection({ reader, params: {} });
+    const selection = await readSelection({
+      reader,
+      realm: "poe1",
+      params: {},
+    });
     expect(selection.query.leagues).toEqual({
       kind: "some",
       rankBy: "Covens",
@@ -213,9 +226,57 @@ test('bounds "Up to day" from League day 1 to the last League day of the longest
       last: leagueDay(11),
     });
 
-    const beyond = await readSelection({ reader, params: { upTo: "40" } });
+    const beyond = await readSelection({
+      reader,
+      realm: "poe1",
+      params: { upTo: "40" },
+    });
 
     expect(beyond.query.upTo).toBe(leagueDay(11));
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test("reads the Realm only from the route, so a realm parameter in the page's query does not change the Realm, its Leagues or its types", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const poe2Leagues = [
+      "Dawn of the Hunt",
+      "HC Runes of Aldur",
+      "Rise of the Abyssal",
+      "Runes of Aldur",
+    ];
+
+    const selection = await readSelection({
+      reader,
+      realm: "poe2",
+      params: { realm: "poe1" },
+    });
+
+    const selectedNames =
+      selection.query.leagues.kind === "some"
+        ? [selection.query.leagues.rankBy, ...selection.query.leagues.others]
+        : [];
+    expect({
+      realm: selection.query.realm,
+      types: selection.types,
+      choices: [...selection.leagues.current, ...selection.leagues.ended]
+        .map(({ name }) => name)
+        .sort(),
+      selectedOutsideRealm: selectedNames.filter(
+        (name) => !poe2Leagues.includes(name),
+      ),
+    }).toEqual({
+      realm: "poe2",
+      types: REALM_TYPES.poe2,
+      choices: poe2Leagues,
+      selectedOutsideRealm: [],
+    });
+    expect(selectedNames).not.toEqual([]);
   } finally {
     await reader.close();
     await store.close();

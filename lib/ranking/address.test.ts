@@ -57,10 +57,9 @@ function reopen(
   selection: RankingSelection,
   change: SelectionChange,
 ): Promise<RankingSelection> {
-  return readSelection({
-    reader,
-    params: addressParams(selectionHref({ selection, change })),
-  });
+  const params = addressParams(selectionHref({ selection, change }));
+  const realm = params.realm === "poe2" ? "poe2" : "poe1";
+  return readSelection({ reader, realm, params });
 }
 
 test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and League day N from the address written for a selection', async () => {
@@ -108,7 +107,7 @@ test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and
       expect(stored.start).toMatchObject({ kind: "known", dayZero: firstDay });
     }
 
-    let selection = await readSelection({ reader, params: {} });
+    let selection = await readSelection({ reader, realm: "poe1", params: {} });
     const unselected = [
       ...selection.leagues.current,
       ...selection.leagues.ended,
@@ -177,7 +176,7 @@ test("resets the Leagues on a Realm switch to that Realm's current League plus i
   try {
     await syncBothRealms(store);
 
-    let selection = await readSelection({ reader, params: {} });
+    let selection = await readSelection({ reader, realm: "poe1", params: {} });
     const unselected = [
       ...selection.leagues.current,
       ...selection.leagues.ended,
@@ -232,7 +231,7 @@ test("takes the Realm's first type on a Realm switch when the Realm does not off
 
     const essence = await reopen(
       reader,
-      await readSelection({ reader, params: {} }),
+      await readSelection({ reader, realm: "poe1", params: {} }),
       {
         kind: "type",
         type: "Essence",
@@ -263,8 +262,8 @@ test('moves "Rank by" to the first League still selected, in listing order, when
 
     const selection = await readSelection({
       reader,
+      realm: "poe1",
       params: {
-        realm: "poe1",
         league: ["Covens", "Affliction", "Mirage"],
         rankBy: "Covens",
       },
@@ -305,7 +304,8 @@ test("selects no League once the last selected League is unchecked, so the ranki
 
     const selection = await readSelection({
       reader,
-      params: { realm: "poe1", league: "Mirage", rankBy: "Mirage" },
+      realm: "poe1",
+      params: { league: "Mirage", rankBy: "Mirage" },
     });
     expect(selection.query.leagues).toEqual({
       kind: "some",

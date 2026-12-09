@@ -67,13 +67,14 @@ function readLeagues({
 /** Resolves an address against the Realm's stored Leagues into the query to rank and the controls' options. */
 export async function readSelection({
   reader,
+  realm,
   params,
 }: {
   reader: Pick<LeagueStore, "leagueReports">;
+  realm: Realm;
   params: AddressParams;
 }): Promise<RankingSelection> {
   const address = readAddress(params);
-  const realm = address.realm;
   const types = REALM_TYPES[realm];
   const reports = await reader.leagueReports({ realm });
   const leagues = readLeagues({

@@ -15,7 +15,7 @@ export default function Page(props: { searchParams: Promise<AddressParams> }) {
       </header>
       <main className="screen">
         <Suspense fallback={<RankingSkeleton />}>
-          <RankingScreen searchParams={props.searchParams} />
+          <RankingScreen realm="poe1" searchParams={props.searchParams} />
         </Suspense>
       </main>
     </div>

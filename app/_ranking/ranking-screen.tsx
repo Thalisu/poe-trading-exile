@@ -1,5 +1,5 @@
 import { readComparison } from "@/lib/ranking/comparison";
-import type { ItemId } from "@/lib/economy/types";
+import type { ItemId, Realm } from "@/lib/economy/types";
 import type { ComparisonAnswer, RankingAnswer } from "@/lib/ranking/contract";
 import { readRanking } from "@/lib/ranking/ranking";
 import type { AddressParams } from "@/lib/ranking/address";
@@ -16,11 +16,13 @@ import { NewDataNotice, SyncStatusProvider } from "./sync-status";
 import "./ranking-screen.css";
 
 export async function RankingScreen(props: {
+  realm: Realm;
   searchParams: Promise<AddressParams>;
 }) {
   const reader = siteReader();
   const selection = await readSelection({
     reader,
+    realm: props.realm,
     params: await props.searchParams,
   });
   const { query } = selection;

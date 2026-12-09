@@ -18,7 +18,6 @@ const firstOf = (value: unknown): unknown =>
   Array.isArray(value) ? value[0] : value;
 
 const addressSchema = z.object({
-  realm: z.preprocess(firstOf, z.enum(["poe1", "poe2"]).catch("poe1")),
   base: z.preprocess(
     firstOf,
     z.enum(["divine", "chaos", "exalted"]).catch("divine"),
@@ -42,7 +41,7 @@ const addressSchema = z.object({
   item: z.preprocess(firstOf, z.string().min(1).optional().catch(undefined)),
 });
 
-/** Parses an address into its fields, falling back to the default for each one missing or malformed; Leagues stay unresolved names. */
+/** Parses an address into its fields (the Realm is not among them: it comes from the route), falling back to the default for each one missing or malformed; Leagues stay unresolved names. */
 export function readAddress(params: AddressParams) {
   return addressSchema.parse(params);
 }
