@@ -41,9 +41,7 @@ export async function queryLeagueReports(
     select l.name, l.standing, l.data_changed_at as "changedAt",
       l.core_primary as "corePrimary", l.core_secondary as "coreSecondary",
       to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
-      -- array[realm, league] is the key of item_history_league_last_day; plain equalities cannot use it.
-      coalesce((select max(m.day) - l.day_zero from item_history m
-        where array[m.realm, m.league] = array[l.realm, l.name]), 0)::int as "lastLeagueDay",
+      coalesce(l.last_day - l.day_zero, 0)::int as "lastLeagueDay",
       count(i.item_id) filter (where i.history_synced_at is not null)::int as synced,
       count(i.item_id)::int as found
     from leagues l

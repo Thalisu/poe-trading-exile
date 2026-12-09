@@ -1,3 +1,5 @@
 # League history is stored in our own Supabase Postgres database, not only cached
 
+Amended by ADR 0012: the sync runs every 8 hours for up to 6 hours, and a Stash item pass spans several runs
+
 poe.ninja's PoE 2 `index-state` lists no old economy leagues (`oldEconomyLeagues` is empty), so the history of a PoE 2 **League** may stop being served once it ends, while comparing the same **Window** across leagues is the core of the product. We therefore persist every **Item history** in our own Supabase Postgres database (hosted as ADR 0004 describes), upserted by league, item, pair and day so a rerun or a sync run cut short never duplicates rows. Ended leagues are frozen and never fetched again; the current league is refreshed on each scheduled sync run, every 4 hours: a pass of every current league takes about an hour at one request per second, so a shorter schedule would only queue runs behind it. Relying only on Next.js fetch caching was simpler but would lose PoE 2 leagues as soon as they leave the API, and it would keep the per-item request cost on every cold cache.

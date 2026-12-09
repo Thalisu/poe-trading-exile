@@ -48,3 +48,6 @@ next-env.d.ts
 /blob-report/
 /playwright/.cache/
 .scratch/
+
+# production data snapshot loaded by scripts/db/prod-seed.sh
+/supabase/seed/prod.sql

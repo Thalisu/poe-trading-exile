@@ -47,7 +47,27 @@ An item's rate divided by its rate on its first data point inside the **Window**
 _Avoid_: normalized price
 
 **Volume floor**:
-The minimum average traded volume inside the **Window** below which an item is hidden from the ranking by default.
+The minimum average traded volume inside the **Window** below which an **Exchange item** is hidden from the ranking by default.
+
+**Exchange item**:
+An item traded through the in-game currency exchange (currency, fragments, divination cards and the like), priced by poe.ninja from exchange trades with a traded volume.
+_Avoid_: currency item
+
+**Stash item**:
+An item priced by poe.ninja from public stash listings (unique equipment, tablets and the like), with a listing count instead of a traded volume.
+_Avoid_: unique, equipment
+
+**Listing floor**:
+The minimum average listing count inside the **Window** below which a **Stash item** is hidden from the ranking by default; the **Stash item** counterpart of the **Volume floor**.
+_Avoid_: volume floor (for stash items)
+
+**Full set**:
+As many copies of one divination card as its stack size, the amount turned in for the card's reward.
+_Avoid_: stack (for the turn-in amount)
+
+**Card profit**:
+A divination card's reward rate times the reward quantity, minus the cost of its **Full set**, on the latest known prices of the current **League**, in the **Base currency**. A card whose own price or whose reward's price is more than 24 hours old has no **Card profit**: it shows "no data".
+_Avoid_: card margin, flip, daily profit
 
 ## Relationships
 

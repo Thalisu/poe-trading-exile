@@ -3,6 +3,7 @@ import net from "node:net";
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { type EconomyType, REALM_TYPES } from "@/lib/economy/realms";
 import { leagueDay } from "@/lib/economy/types";
+import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import {
@@ -13,6 +14,7 @@ import {
 import { fakeClock } from "@/test/mocks/clock";
 import { fakePoeNinjaFetch } from "@/test/mocks/poe-ninja";
 import {
+  asLoggedInSiteReader,
   closeLocalDatabase,
   emptyLeagueTables,
   localDatabase,
@@ -294,7 +296,11 @@ test("rankingInputs answers within one second for a League of 300 items with 100
   }
 }, 60000);
 
-test("leagueReports answers within 50 ms for 20 Leagues of 500 items with 100 days of history on two pairs each", async () => {
+/**
+ * Seeds 'League 1'..'League 20' in poe1 (Core pair divine/chaos, Day 0 2026-01-01), each with the synced items
+ * 'item-1'..'item-500' and 100 days of history for every item in pairs 'divine' and 'chaos', then analyzes them.
+ */
+async function seedTwentyLeaguesOf500Items(): Promise<void> {
   const [type] = REALM_TYPES.poe1;
   const sql = localDatabase();
   await sql`
@@ -316,6 +322,10 @@ test("leagueReports answers within 50 ms for 20 Leagues of 500 items with 100 da
       generate_series(0, 99) as d
   `;
   await sql`analyze items, item_history`;
+}
+
+test("leagueReports answers within 50 ms for 20 Leagues of 500 items with 100 days of history on two pairs each", async () => {
+  await seedTwentyLeaguesOf500Items();
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
 
   try {
@@ -334,3 +344,104 @@ test("leagueReports answers within 50 ms for 20 Leagues of 500 items with 100 da
     await store.close();
   }
 }, 120000);
+
+test("leagueReports read by the site as site_reader answers within 50 ms for 20 Leagues of 500 items with 100 days of history on two pairs each", async () => {
+  await seedTwentyLeaguesOf500Items();
+
+  const { reports, elapsed } = await asLoggedInSiteReader(
+    async (_session, databaseUrl) => {
+      const reader = connectReader({ databaseUrl });
+      try {
+        // Opens the connection before the clock starts: no poe2 League exists, so this reads no history.
+        await reader.leagueReports({ realm: "poe2" });
+
+        const startedAt = performance.now();
+        const reports = await reader.leagueReports({ realm: "poe1" });
+        return { reports, elapsed: performance.now() - startedAt };
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+
+  expect(reports).toHaveLength(20);
+  expect(reports.map(({ lastLeagueDay }) => lastLeagueDay)).toEqual(
+    Array.from({ length: 20 }, () => leagueDay(99)),
+  );
+  expect(elapsed).toBeLessThan(50);
+}, 120000);
+
+/**
+ * Seeds League Covens (Core pair divine/chaos, Day 0 2026-01-01) with 5,000 synced items of `largeType`, each with 100
+ * days of history in pairs 'divine' and 'chaos' (one million rows), and the synced items 'ranked-1'..'ranked-5' of
+ * `smallType` with 100 days of history in pair 'divine', then analyzes them.
+ */
+async function seedCovensWithOneLargeAndOneSmallType({
+  largeType,
+  smallType,
+}: {
+  largeType: EconomyType;
+  smallType: EconomyType;
+}): Promise<void> {
+  const sql = localDatabase();
+  await sql`
+    insert into leagues (realm, name, standing, core_primary, core_secondary, day_zero)
+    values ('poe1', 'Covens', 'current', 'divine', 'chaos', '2026-01-01')
+  `;
+  await sql`
+    insert into items (realm, league, item_id, details_id, type, name, history_synced_at)
+    select 'poe1', 'Covens', 'large-' || n, 'large-' || n, ${largeType}, 'large-' || n, now()
+    from generate_series(1, 5000) as n
+    union all
+    select 'poe1', 'Covens', 'ranked-' || n, 'ranked-' || n, ${smallType}, 'ranked-' || n, now()
+    from generate_series(1, 5) as n
+  `;
+  await sql`
+    insert into item_history (realm, league, item_id, pair, day, rate, volume)
+    select 'poe1', 'Covens', 'large-' || n, pair, date '2026-01-01' + d, 1 + n + d, 10
+    from generate_series(1, 5000) as n,
+      unnest(array['divine', 'chaos']) as pair,
+      generate_series(0, 99) as d
+    union all
+    select 'poe1', 'Covens', 'ranked-' || n, 'divine', date '2026-01-01' + d, 1 + n + d, 10
+    from generate_series(1, 5) as n, generate_series(0, 99) as d
+  `;
+  await sql`analyze items, item_history`;
+}
+
+test("rankingInputs read by the site as site_reader answers within 50 ms for a small type of a League whose other types hold a large history, and reports the League's last stored day", async () => {
+  const [largeType, smallType] = REALM_TYPES.poe1;
+  await seedCovensWithOneLargeAndOneSmallType({ largeType, smallType });
+
+  const { inputs, elapsed } = await asLoggedInSiteReader(
+    async (_session, databaseUrl) => {
+      const reader = connectReader({ databaseUrl });
+      try {
+        const [covens] = await reader.leagueReports({ realm: "poe1" });
+        if (covens?.start.kind !== "known")
+          throw new Error(
+            "expected the seeded League to have its Core pair and Day 0",
+          );
+
+        const startedAt = performance.now();
+        const inputs = await reader.rankingInputs({
+          league: covens.league,
+          type: smallType,
+          throughDay: leagueDay(3),
+          base: covens.start.corePair.primary,
+        });
+        return { inputs, elapsed: performance.now() - startedAt };
+      } finally {
+        await reader.close();
+      }
+    },
+  );
+
+  expect(inputs.kind === "read" ? inputs.lastDay : inputs.kind).toBe(
+    "2026-04-10",
+  );
+  expect(
+    inputs.kind === "read" ? inputs.items.map(({ itemId }) => itemId) : [],
+  ).toEqual(["ranked-1", "ranked-2", "ranked-3", "ranked-4", "ranked-5"]);
+  expect(elapsed).toBeLessThan(50);
+}, 300000);
