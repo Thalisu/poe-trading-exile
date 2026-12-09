@@ -29,7 +29,7 @@ export type ExpectedSelection = {
   readonly fallers: readonly ExpectedRow[];
 };
 
-/** The ranking screen at `/`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
+/** The ranking screen, PoE 1's Exchange page at `/poe1`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
 export class RankingPage {
   readonly controls: Locator;
   readonly typeSelect: Locator;
@@ -84,13 +84,13 @@ export class RankingPage {
     realm?: Realm;
   }): Promise<void> {
     if (selection === undefined) {
-      await this.page.goto("/");
+      await this.page.goto("/poe1");
     } else {
       const params = new URLSearchParams();
       if (selection.realm !== undefined) params.set("realm", selection.realm);
       for (const league of selection.leagues) params.append("league", league);
       params.set("rankBy", selection.rankBy);
-      await this.page.goto(`/?${params.toString()}`);
+      await this.page.goto(`/poe1?${params.toString()}`);
     }
     await this.untilInteractive();
   }
@@ -109,7 +109,7 @@ export class RankingPage {
    * once the router has hydrated and listens for history changes; from then on React hydrates on the first input and
    * replays it.
    */
-  private async untilInteractive(): Promise<void> {
+  async untilInteractive(): Promise<void> {
     await this.page.waitForFunction(() => "nd" in window);
   }
 

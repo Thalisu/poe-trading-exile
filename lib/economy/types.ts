@@ -1,6 +1,10 @@
+import { z } from "zod";
+
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 
-export type Realm = "poe1" | "poe2";
+export const realmSchema = z.enum(["poe1", "poe2"]);
+
+export type Realm = z.infer<typeof realmSchema>;
 
 export type LeagueName = Brand<string, "LeagueName">;
 
