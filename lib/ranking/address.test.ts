@@ -452,3 +452,102 @@ test('opens the Exchange page from its navbar link at its own type, Leagues, "Ra
     await store.close();
   }
 });
+
+test("reopens the Exchange page at its defaults in the same Base currency when its own navbar link is pressed from a full selection", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+
+    let selection = await readSelection({ reader, realm: "poe2", params: {} });
+    const unselected = [
+      ...selection.leagues.current,
+      ...selection.leagues.ended,
+    ].find(({ checked }) => !checked);
+    if (unselected === undefined)
+      throw new Error(
+        "expected a PoE 2 League left out of the default selection",
+      );
+    const changes: readonly SelectionChange[] = [
+      { kind: "base", base: "exalted" },
+      { kind: "type", type: REALM_TYPES.poe2[1] },
+      { kind: "check", league: unselected.name },
+      { kind: "rank-by", league: unselected.name },
+      { kind: "up-to", day: leagueDay(7) },
+      { kind: "low-volume", lowVolume: "shown" },
+      { kind: "open", item: BASE_CURRENCY_ITEMS.exalted },
+    ];
+    let pressedFrom: AddressParams = {};
+    for (const change of changes) {
+      const href = selectionHref({ selection, change });
+      pressedFrom = addressParams(href);
+      selection = await readSelection({
+        reader,
+        realm: "poe2",
+        params: pressedFrom,
+      });
+    }
+    expect({
+      base: selection.query.base,
+      type: selection.query.type,
+      rankBy:
+        selection.query.leagues.kind === "some"
+          ? selection.query.leagues.rankBy
+          : undefined,
+      askedUpTo: selection.askedUpTo,
+      lowVolume: selection.query.lowVolume,
+      item: selection.item,
+    }).toEqual({
+      base: "exalted",
+      type: REALM_TYPES.poe2[1],
+      rankBy: unselected.name,
+      askedUpTo: leagueDay(7),
+      lowVolume: "shown",
+      item: BASE_CURRENCY_ITEMS.exalted,
+    });
+
+    const exchange = navbarLinks({ realm: "poe2", params: pressedFrom }).find(
+      ({ ref }) => ref.page === "exchange",
+    );
+    if (exchange === undefined)
+      throw new Error("expected an Exchange link in the PoE 2 navbar");
+    expect(new URL(exchange.href, "https://trading.example").pathname).toBe(
+      "/poe2",
+    );
+    const opened = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(exchange.href),
+    });
+
+    expect(opened).toEqual(
+      await readSelection({
+        reader,
+        realm: "poe2",
+        params: { base: "exalted" },
+      }),
+    );
+    expect({
+      base: opened.query.base,
+      type: opened.query.type,
+      leagues: opened.query.leagues,
+      askedUpTo: opened.askedUpTo,
+      lowVolume: opened.query.lowVolume,
+      item: opened.item,
+    }).toEqual({
+      base: "exalted",
+      type: REALM_TYPES.poe2[0],
+      leagues: {
+        kind: "some",
+        rankBy: "Runes of Aldur",
+        others: ["Rise of the Abyssal"],
+      },
+      askedUpTo: leagueDay(3),
+      lowVolume: "hidden",
+      item: undefined,
+    });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
