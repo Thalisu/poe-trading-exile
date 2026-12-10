@@ -651,6 +651,58 @@ test("keeps on a Realm switch a type the other Realm also has, so Currency on Po
   }
 });
 
+test("opens the other Realm's default Leagues ranked by its current League, with no overview open, from the Realm switch on a page with chosen Leagues, a \"Rank by\" League and an open overview", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const pressedFromParams: AddressParams = {
+      league: ["Covens", "Mirage"],
+      rankBy: "Mirage",
+      item: BASE_CURRENCY_ITEMS.chaos,
+    };
+    const pressedFrom = await readSelection({
+      reader,
+      realm: "poe1",
+      params: pressedFromParams,
+    });
+    expect({
+      leagues: pressedFrom.query.leagues,
+      item: pressedFrom.item,
+    }).toEqual({
+      leagues: { kind: "some", rankBy: "Mirage", others: ["Covens"] },
+      item: BASE_CURRENCY_ITEMS.chaos,
+    });
+    const destinationDefaults = await readSelection({
+      reader,
+      realm: "poe2",
+      params: {},
+    });
+
+    const href = realmSwitchHref({
+      from: { realm: "poe1", page: "exchange" },
+      to: "poe2",
+      address: readAddress(pressedFromParams),
+    });
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(href),
+    });
+
+    expect({
+      leagues: switched.query.leagues,
+      item: switched.item,
+    }).toEqual({
+      leagues: destinationDefaults.query.leagues,
+      item: undefined,
+    });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
 test("opens PoE 2's Exchange page on PoE 2's default type from the Realm switch on PoE 1's Divination Card, a type PoE 2 does not have", async () => {
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
