@@ -37,6 +37,14 @@ test("knows the current page from the route, for every page of PoE 1 and of PoE 
   });
 });
 
+test("marks no page for a not-found address: PoE 2's Cards, an unknown page, an unknown Realm, or a path below a page", () => {
+  expect(pageAtPath({ pathname: "/poe2/cards" })).toBeUndefined();
+  expect(pageAtPath({ pathname: "/poe1/unknown" })).toBeUndefined();
+  expect(pageAtPath({ pathname: "/poe3" })).toBeUndefined();
+  expect(pageAtPath({ pathname: "/poe1/stash/extra" })).toBeUndefined();
+  expect(pageAtPath({ pathname: "/" })).toBeUndefined();
+});
+
 test("opens every navbar page with the Base currency Chaos and nothing else from a page holding a full selection", () => {
   const links = navbarLinks({
     realm: "poe1",
