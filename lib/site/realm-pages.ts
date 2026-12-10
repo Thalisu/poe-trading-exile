@@ -1,4 +1,4 @@
-import type { Realm } from "@/lib/economy/types";
+import { realmSchema, type Realm } from "@/lib/economy/types";
 import { readAddress, type AddressParams } from "@/lib/ranking/address";
 
 export type RealmPage = "exchange" | "stash" | "cards";
@@ -48,4 +48,15 @@ export function navbarLinks({
     ref,
     href: `${realmPagePath(ref)}?base=${base}`,
   }));
+}
+
+/** The page a route path is, or undefined when the path is no page of any Realm (a not-found address). */
+export function pageAtPath({
+  pathname,
+}: {
+  pathname: string;
+}): RealmPageRef | undefined {
+  return realmSchema.options
+    .flatMap((realm) => realmPages({ realm }))
+    .find((ref) => realmPagePath(ref) === pathname);
 }

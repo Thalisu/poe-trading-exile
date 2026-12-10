@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { navbarLinks, realmPages } from "@/lib/site/realm-pages";
+import { navbarLinks, pageAtPath, realmPages } from "@/lib/site/realm-pages";
 
 test("lists PoE 1's pages as Exchange, Stash and Cards, and PoE 2's as Exchange and Stash, in that order", () => {
   expect(realmPages({ realm: "poe1" })).toEqual([
@@ -12,6 +12,29 @@ test("lists PoE 1's pages as Exchange, Stash and Cards, and PoE 2's as Exchange 
     { realm: "poe2", page: "exchange" },
     { realm: "poe2", page: "stash" },
   ]);
+});
+
+test("knows the current page from the route, for every page of PoE 1 and of PoE 2", () => {
+  expect(pageAtPath({ pathname: "/poe1" })).toEqual({
+    realm: "poe1",
+    page: "exchange",
+  });
+  expect(pageAtPath({ pathname: "/poe1/stash" })).toEqual({
+    realm: "poe1",
+    page: "stash",
+  });
+  expect(pageAtPath({ pathname: "/poe1/cards" })).toEqual({
+    realm: "poe1",
+    page: "cards",
+  });
+  expect(pageAtPath({ pathname: "/poe2" })).toEqual({
+    realm: "poe2",
+    page: "exchange",
+  });
+  expect(pageAtPath({ pathname: "/poe2/stash" })).toEqual({
+    realm: "poe2",
+    page: "stash",
+  });
 });
 
 test("opens every navbar page with the Base currency Chaos and nothing else from a page holding a full selection", () => {
