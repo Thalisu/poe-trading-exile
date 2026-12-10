@@ -143,5 +143,6 @@ export function realmSwitchHref({
     upTo: String(address.upTo),
     lowVolume: address.lowVolume,
   });
+  if (address.type !== undefined) search.set("type", address.type);
   return `${realmPagePath(samePageIn({ realm: to, page: from.page }))}?${search}`;
 }

@@ -621,3 +621,32 @@ test('opens the other Realm\'s page from the Realm switch with the Base currency
     await store.close();
   }
 });
+
+test("keeps on a Realm switch a type the other Realm also has, so Currency on PoE 1's Exchange page opens PoE 2's Exchange page on Currency", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const address = readAddress({ type: "Currency" });
+    const pages = ["exchange", "stash"] as const;
+    const hrefs = pages.map((page) =>
+      realmSwitchHref({ from: { realm: "poe1", page }, to: "poe2", address }),
+    );
+
+    expect(
+      hrefs.map((href) =>
+        new URL(href, "https://trading.example").searchParams.getAll("type"),
+      ),
+    ).toEqual([["Currency"], ["Currency"]]);
+
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(hrefs[0]),
+    });
+    expect(switched.query.type).toBe("Currency");
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
