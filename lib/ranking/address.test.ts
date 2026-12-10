@@ -26,6 +26,7 @@ import {
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { syncBothRealms } from "@/test/helpers/sync-both-realms";
+import { navbarLinks } from "@/lib/site/realm-pages";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -377,6 +378,75 @@ test("writes the address after any control change under the same Realm's Exchang
         ).toEqual({ path: `/${realm}`, realm: [] });
       }
     }
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test('opens the Exchange page from its navbar link at its own type, Leagues, "Rank by", League day, low-volume switch and open item, in the Base currency carried', async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+
+    const pressedFrom: AddressParams = {
+      base: "chaos",
+      type: REALM_TYPES.poe1[1],
+      league: ["Affliction", "Mirage"],
+      rankBy: "Affliction",
+      upTo: "7",
+      lowVolume: "shown",
+      item: BASE_CURRENCY_ITEMS.chaos,
+    };
+    const fullSelection = await readSelection({
+      reader,
+      realm: "poe1",
+      params: pressedFrom,
+    });
+    expect({
+      type: fullSelection.query.type,
+      leagues: fullSelection.query.leagues,
+      askedUpTo: fullSelection.askedUpTo,
+      lowVolume: fullSelection.query.lowVolume,
+      item: fullSelection.item,
+    }).toEqual({
+      type: REALM_TYPES.poe1[1],
+      leagues: { kind: "some", rankBy: "Affliction", others: ["Mirage"] },
+      askedUpTo: leagueDay(7),
+      lowVolume: "shown",
+      item: BASE_CURRENCY_ITEMS.chaos,
+    });
+
+    const exchange = navbarLinks({ realm: "poe1", params: pressedFrom }).find(
+      ({ ref }) => ref.page === "exchange",
+    );
+    if (exchange === undefined)
+      throw new Error("expected an Exchange link in the PoE 1 navbar");
+    const opened = await readSelection({
+      reader,
+      realm: "poe1",
+      params: addressParams(exchange.href),
+    });
+
+    expect(opened).toEqual(
+      await readSelection({ reader, realm: "poe1", params: { base: "chaos" } }),
+    );
+    expect({
+      base: opened.query.base,
+      type: opened.query.type,
+      leagues: opened.query.leagues,
+      askedUpTo: opened.askedUpTo,
+      lowVolume: opened.query.lowVolume,
+      item: opened.item,
+    }).toEqual({
+      base: "chaos",
+      type: REALM_TYPES.poe1[0],
+      leagues: { kind: "some", rankBy: "Covens", others: ["Mirage"] },
+      askedUpTo: leagueDay(3),
+      lowVolume: "hidden",
+      item: undefined,
+    });
   } finally {
     await reader.close();
     await store.close();
