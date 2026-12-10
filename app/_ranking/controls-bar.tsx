@@ -170,6 +170,7 @@ function Segmented<V extends string>(props: {
   value: V;
   onChange: (value: V) => void;
 }) {
+  const groupId = useId();
   return (
     <fieldset className="control">
       <legend className="control-label">{props.legend}</legend>
@@ -178,7 +179,7 @@ function Segmented<V extends string>(props: {
           <label key={option.value} className="segment">
             <input
               type="radio"
-              name={props.name}
+              name={`${groupId}-${props.name}`}
               value={option.value}
               checked={props.value === option.value}
               onChange={() => props.onChange(option.value)}

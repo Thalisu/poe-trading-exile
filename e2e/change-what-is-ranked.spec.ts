@@ -116,6 +116,113 @@ test("switching the Realm to PoE 2 resets the Leagues to its current and previou
   );
 });
 
+test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past PoE 2\'s Leagues, low volume shown, Divination Card and an open overview keeps Chaos and low volume, bounds "Up to day" to PoE 2\'s longest default League, opens its default type and Leagues and closes the overview', async ({
+  page,
+  seedLeague,
+  withSoleLeagues,
+}) => {
+  const [poe1Day, poe2CurrentDay, poe2PreviousDay] = dayZeros(3);
+  // Chaos stays at a hundredth of a Divine in every League, so the Chaos Base currency ranks each League's items.
+  const chaosAtAHundredthOver = (days: number) =>
+    daily(Array.from({ length: days }, () => 0.01));
+  // Nine League days, so "Up to day" reaches 7, past PoE 2's longest default League.
+  const poe1League = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(poe1Day),
+      types: ["DivinationCard", "DivinationCard"],
+      histories: [
+        daily([1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 2]),
+        daily([1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.6, 0.5]),
+      ],
+      secondaryHistory: chaosAtAHundredthOver(9),
+    }),
+  );
+  // PoE 2 holds items under the same ids as PoE 1's, so an overview carried over the switch would reopen on item-0.
+  // Its current League runs to League day 5, its previous one to day 3: day 5 is the bound. item-2 trades under the
+  // volume floor, so it ranks only while low volume is shown.
+  const poe2 = [
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 3,
+      synced: 3,
+      start: known(poe2CurrentDay),
+      histories: [
+        daily([1, 1.2, 1.5, 2, 2.5, 3]),
+        daily([1, 0.9, 0.7, 0.5, 0.4, 0.25]),
+        daily([1, 1, 1, 1, 1, 1.1], 5),
+      ],
+      secondaryHistory: chaosAtAHundredthOver(6),
+    }),
+    leagueWithItems({
+      realm: "poe2",
+      standing: "ended",
+      listed: 2,
+      synced: 2,
+      start: known(poe2PreviousDay),
+      histories: oneRiserOneFaller,
+    }),
+  ] as const;
+  const ranking = new RankingPage(page);
+
+  await withSoleLeagues(
+    poe2,
+    "PoE 2 default",
+    async ([poe2Current, poe2Previous]) => {
+      await ranking.goto({
+        leagues: [poe1League.name],
+        rankBy: poe1League.name,
+      });
+
+      // Each change writes the address the next one builds on, so each waits for its own to land first.
+      await ranking.segment("Base currency", "Chaos").click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("base") === "chaos",
+      );
+      await ranking.upToDay.fill("7");
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("upTo") === "7",
+      );
+      await ranking.toggleLowVolume();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("lowVolume") === "shown",
+      );
+      await ranking.typeSelect.selectOption({ label: "Divination Card" });
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("type") === "DivinationCard",
+      );
+      await ranking.itemRow("Risers", "item-0").click();
+      await ranking.expectOverviewOn("Risers", "item-0", "opening item-0");
+
+      await ranking.segment("Realm", "PoE 2").click();
+
+      await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+      ranking.expectAddressOnExchangePage("poe2", "switching the Realm");
+      await expect(ranking.segment("Realm", "PoE 2")).toBeChecked();
+      await expect(ranking.typeSelect).toHaveValue("Currency");
+      await ranking.expectSelection({
+        base: "Chaos",
+        upToDay: 5,
+        lowVolumeShown: true,
+        rankBy: poe2Current.name,
+        leagues: [poe2Current.name, poe2Previous.name],
+        itemsMatching: "item-",
+        risers: [
+          { item: "item-0", change: "+200%" },
+          { item: "item-2", change: "+10%", lowVolume: true },
+        ],
+        fallers: [{ item: "item-1", change: "-75%" }],
+      });
+      await expect(page.getByRole("complementary")).toHaveCount(0);
+      await expect(ranking.selectedRows).toHaveCount(0);
+    },
+  );
+});
+
 test("picking Chaos as Base currency recomputes every Change and sparkline in chaos and re-sorts the Risers and the Fallers", async ({
   page,
   seedLeague,

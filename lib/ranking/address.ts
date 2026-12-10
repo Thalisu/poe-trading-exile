@@ -52,10 +52,10 @@ export function readAddress(params: AddressParams) {
 }
 
 /**
- * The address of the selection after one change, under the Exchange page of selection.query.realm (of change.realm for a Realm
- * switch) and never writing a realm parameter. readSelection on it, with the store unchanged, reopens that selection.
- * A Realm switch omits the Leagues and "Rank by", so they read as the new Realm's defaults, and closes the overview, since the
- * other Realm holds other items. Every other change keeps the open item, which stays open while it is a visible row.
+ * The address of the selection after one change, under the Exchange page of selection.query.realm and never writing a realm
+ * parameter. readSelection on it, with the store unchanged, reopens that selection.
+ * A Realm switch is written by realmSwitchHref, which omits the Leagues, "Rank by" and the open item. Every other change keeps
+ * the open item, which stays open while it is a visible row.
  */
 export function selectionHref({
   selection,
@@ -65,18 +65,19 @@ export function selectionHref({
   change: SelectionChange;
 }): string {
   const { query } = selection;
-  let { realm, base, type, lowVolume } = query;
+  const { realm } = query;
+  let { base, type, lowVolume } = query;
   let upTo: LeagueDay = selection.askedUpTo;
   let names = selectedNames(query);
   let rankBy = query.leagues.kind === "some" ? query.leagues.rankBy : undefined;
-  let writesLeagues = true;
   let item = selection.item;
   switch (change.kind) {
     case "realm":
-      realm = change.realm;
-      writesLeagues = false;
-      item = undefined;
-      break;
+      return realmSwitchHref({
+        from: { realm, page: "exchange" },
+        to: change.realm,
+        address: { base, type, upTo, lowVolume },
+      });
     case "base":
       base = change.base;
       break;
@@ -106,11 +107,9 @@ export function selectionHref({
     }
   }
   const search = new URLSearchParams({ base, type });
-  if (writesLeagues) {
-    if (names.length === 0) search.append("league", "");
-    for (const name of names) search.append("league", name);
-    if (rankBy !== undefined) search.set("rankBy", rankBy);
-  }
+  if (names.length === 0) search.append("league", "");
+  for (const name of names) search.append("league", name);
+  if (rankBy !== undefined) search.set("rankBy", rankBy);
   search.set("upTo", String(upTo));
   search.set("lowVolume", lowVolume);
   if (item !== undefined) search.set("item", item);
