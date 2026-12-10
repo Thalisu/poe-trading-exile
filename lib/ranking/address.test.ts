@@ -577,3 +577,47 @@ test("opens the same page in the other Realm from the Realm switch, with no real
     ).toEqual({ path, realm: [] });
   }
 });
+
+test('opens the other Realm\'s page from the Realm switch with the Base currency, "Up to day" N and "Show low volume" setting of the page it was pressed from', async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const askedUpTo = leagueDay(2);
+    const destinationDefaults = await readSelection({
+      reader,
+      realm: "poe2",
+      params: {},
+    });
+    if (destinationDefaults.upToRange.last < askedUpTo)
+      throw new Error(
+        `expected PoE 2's default Leagues to reach day ${askedUpTo}, so no bound applies`,
+      );
+
+    const href = realmSwitchHref({
+      from: { realm: "poe1", page: "exchange" },
+      to: "poe2",
+      address: readAddress({ base: "chaos", upTo: "2", lowVolume: "shown" }),
+    });
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(href),
+    });
+
+    expect({
+      base: switched.query.base,
+      askedUpTo: switched.askedUpTo,
+      upTo: switched.query.upTo,
+      lowVolume: switched.query.lowVolume,
+    }).toEqual({
+      base: "chaos",
+      askedUpTo,
+      upTo: askedUpTo,
+      lowVolume: "shown",
+    });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});

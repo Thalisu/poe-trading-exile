@@ -132,10 +132,16 @@ export type CarriedAddress = Pick<
 export function realmSwitchHref({
   from,
   to,
+  address,
 }: {
   from: RealmPageRef;
   to: Realm;
   address: CarriedAddress;
 }): string {
-  return realmPagePath(samePageIn({ realm: to, page: from.page }));
+  const search = new URLSearchParams({
+    base: address.base,
+    upTo: String(address.upTo),
+    lowVolume: address.lowVolume,
+  });
+  return `${realmPagePath(samePageIn({ realm: to, page: from.page }))}?${search}`;
 }
