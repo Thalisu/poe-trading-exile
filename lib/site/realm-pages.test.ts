@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { realmPages } from "@/lib/site/realm-pages";
+import { navbarLinks, realmPages } from "@/lib/site/realm-pages";
 
 test("lists PoE 1's pages as Exchange, Stash and Cards, and PoE 2's as Exchange and Stash, in that order", () => {
   expect(realmPages({ realm: "poe1" })).toEqual([
@@ -11,5 +11,26 @@ test("lists PoE 1's pages as Exchange, Stash and Cards, and PoE 2's as Exchange 
   expect(realmPages({ realm: "poe2" })).toEqual([
     { realm: "poe2", page: "exchange" },
     { realm: "poe2", page: "stash" },
+  ]);
+});
+
+test("opens every navbar page with the Base currency Chaos and nothing else from a page holding a full selection", () => {
+  const links = navbarLinks({
+    realm: "poe1",
+    params: {
+      base: "chaos",
+      type: "Fragment",
+      league: ["A", "B"],
+      rankBy: "A",
+      upTo: "7",
+      lowVolume: "shown",
+      item: "x",
+    },
+  });
+
+  expect(links).toEqual([
+    { ref: { realm: "poe1", page: "exchange" }, href: "/poe1?base=chaos" },
+    { ref: { realm: "poe1", page: "stash" }, href: "/poe1/stash?base=chaos" },
+    { ref: { realm: "poe1", page: "cards" }, href: "/poe1/cards?base=chaos" },
   ]);
 });

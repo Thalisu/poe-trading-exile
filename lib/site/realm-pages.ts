@@ -1,4 +1,5 @@
 import type { Realm } from "@/lib/economy/types";
+import { readAddress, type AddressParams } from "@/lib/ranking/address";
 
 export type RealmPage = "exchange" | "stash" | "cards";
 
@@ -29,4 +30,22 @@ export function realmPagePath(ref: RealmPageRef): string {
   return ref.page === "exchange"
     ? `/${ref.realm}`
     : `/${ref.realm}/${ref.page}`;
+}
+
+/** One navbar link: the page it opens and the address it opens it at. */
+export type NavbarLink = { readonly ref: RealmPageRef; readonly href: string };
+
+/** One link per page of the Realm, in navbar order, each carrying the Base currency the page pressed from shows and nothing else of its selection. */
+export function navbarLinks({
+  realm,
+  params,
+}: {
+  realm: Realm;
+  params: AddressParams;
+}): readonly NavbarLink[] {
+  const { base } = readAddress(params);
+  return realmPages({ realm }).map((ref) => ({
+    ref,
+    href: `${realmPagePath(ref)}?base=${base}`,
+  }));
 }
