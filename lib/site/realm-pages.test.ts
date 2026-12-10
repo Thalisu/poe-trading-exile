@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { navbarLinks, pageAtPath, realmPages } from "@/lib/site/realm-pages";
+import {
+  navbarLinks,
+  pageAtPath,
+  readRealmPage,
+  realmPages,
+} from "@/lib/site/realm-pages";
 
 test("lists PoE 1's pages as Exchange, Stash and Cards, and PoE 2's as Exchange and Stash, in that order", () => {
   expect(realmPages({ realm: "poe1" })).toEqual([
@@ -76,4 +81,17 @@ test("opens every navbar page with the Base currency Divine from a page with no 
   expect(navbarLinks({ realm: "poe2", params: { base: "gold" } })).toEqual(
     divineLinks,
   );
+});
+
+test("reads PoE 1's Cards page from the poe1 route segment, and no page from a segment that names no Realm or a Realm without Cards", () => {
+  expect(readRealmPage({ segment: "poe1", page: "cards" })).toEqual({
+    realm: "poe1",
+    page: "cards",
+  });
+  expect(readRealmPage({ segment: "poe2", page: "stash" })).toEqual({
+    realm: "poe2",
+    page: "stash",
+  });
+  expect(readRealmPage({ segment: "poe2", page: "cards" })).toBeUndefined();
+  expect(readRealmPage({ segment: "poe3", page: "cards" })).toBeUndefined();
 });

@@ -25,6 +25,19 @@ export function realmPages({
   return REALM_PAGES[realm].map((page) => ({ realm, page }) as RealmPageRef);
 }
 
+/** The page an untrusted route segment opens, or undefined when the segment is no Realm or its Realm has no such page. */
+export function readRealmPage({
+  segment,
+  page,
+}: {
+  segment: string;
+  page: RealmPage;
+}): RealmPageRef | undefined {
+  const parsed = realmSchema.safeParse(segment);
+  if (!parsed.success) return undefined;
+  return realmPages({ realm: parsed.data }).find((ref) => ref.page === page);
+}
+
 /** The route of one page: "/poe1" for Exchange, "/poe1/stash" for the others. */
 export function realmPagePath(ref: RealmPageRef): string {
   return ref.page === "exchange"
