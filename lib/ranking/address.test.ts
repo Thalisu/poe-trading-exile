@@ -622,6 +622,68 @@ test('opens the other Realm\'s page from the Realm switch with the Base currency
   }
 });
 
+test('opens the other Realm\'s page from the Realm switch with "Up to day" at the last League day of its longest default League when the asked League day N lies past it', async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    const poe2Days: Record<string, number> = {
+      "Runes of Aldur": 5,
+      "HC Runes of Aldur": 5,
+      "Rise of the Abyssal": 8,
+      "Dawn of the Hunt": 30,
+    };
+    await syncBothRealms(store, {
+      days: {
+        poe1: { Covens: 15, Mirage: 25, Affliction: 25 },
+        poe2: poe2Days,
+      },
+    });
+    const destinationDefaults = await readSelection({
+      reader,
+      realm: "poe2",
+      params: {},
+    });
+    if (destinationDefaults.query.leagues.kind !== "some")
+      throw new Error("expected PoE 2's default Leagues to be selected");
+    const { rankBy, others } = destinationDefaults.query.leagues;
+    const longestDefaultLastDay = leagueDay(
+      Math.max(...[rankBy, ...others].map((name) => poe2Days[name])) - 1,
+    );
+    const askedUpTo = leagueDay(12);
+    if (
+      askedUpTo <= longestDefaultLastDay ||
+      askedUpTo >= poe2Days["Dawn of the Hunt"]
+    )
+      throw new Error(
+        "expected the asked day past PoE 2's default Leagues but within a League they leave out",
+      );
+
+    const href = realmSwitchHref({
+      from: { realm: "poe1", page: "exchange" },
+      to: "poe2",
+      address: readAddress({ upTo: String(askedUpTo) }),
+    });
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(href),
+    });
+
+    expect({
+      askedUpTo: switched.askedUpTo,
+      upTo: switched.query.upTo,
+      lastOfRange: switched.upToRange.last,
+    }).toEqual({
+      askedUpTo,
+      upTo: longestDefaultLastDay,
+      lastOfRange: longestDefaultLastDay,
+    });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
 test("keeps on a Realm switch a type the other Realm also has, so Currency on PoE 1's Exchange page opens PoE 2's Exchange page on Currency", async () => {
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
@@ -651,7 +713,7 @@ test("keeps on a Realm switch a type the other Realm also has, so Currency on Po
   }
 });
 
-test("opens the other Realm's default Leagues ranked by its current League, with no overview open, from the Realm switch on a page with chosen Leagues, a \"Rank by\" League and an open overview", async () => {
+test('opens the other Realm\'s default Leagues ranked by its current League, with no overview open, from the Realm switch on a page with chosen Leagues, a "Rank by" League and an open overview', async () => {
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
   try {

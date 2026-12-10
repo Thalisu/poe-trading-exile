@@ -73,9 +73,7 @@ export function samePageIn({
     case "poe1":
       return { realm, page };
     case "poe2":
-      return page === "cards"
-        ? { realm, page: "exchange" }
-        : { realm, page };
+      return page === "cards" ? { realm, page: "exchange" } : { realm, page };
     default: {
       const _exhaustive: never = realm;
       return _exhaustive;
