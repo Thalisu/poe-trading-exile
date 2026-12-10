@@ -1,6 +1,10 @@
 import { z } from "zod";
-import { leagueDay, type LeagueDay } from "@/lib/economy/types";
-import { realmPagePath } from "@/lib/site/realm-pages";
+import { leagueDay, type LeagueDay, type Realm } from "@/lib/economy/types";
+import {
+  realmPagePath,
+  samePageIn,
+  type RealmPageRef,
+} from "@/lib/site/realm-pages";
 import type { RankingSelection } from "@/lib/ranking/contract";
 import {
   leaguesAfter,
@@ -111,4 +115,27 @@ export function selectionHref({
   search.set("lowVolume", lowVolume);
   if (item !== undefined) search.set("item", item);
   return `${realmPagePath({ realm, page: "exchange" })}?${search}`;
+}
+
+/** The parts of an address a Realm switch carries over, as readAddress parsed them; everything else reads as the other Realm's default. */
+export type CarriedAddress = Pick<
+  ReturnType<typeof readAddress>,
+  "base" | "type" | "upTo" | "lowVolume"
+>;
+
+/**
+ * The address of the Realm switch from one page to Realm `to`: the same page there (its Exchange page when `to` lacks it),
+ * carrying the Base currency, the asked type, the asked "Up to day" and the low-volume setting, and never a realm parameter.
+ * Leagues, "Rank by" and the open item are omitted so they read as `to`'s defaults; the destination's reader resolves the
+ * type and bounds "Up to day".
+ */
+export function realmSwitchHref({
+  from,
+  to,
+}: {
+  from: RealmPageRef;
+  to: Realm;
+  address: CarriedAddress;
+}): string {
+  return realmPagePath(samePageIn({ realm: to, page: from.page }));
 }

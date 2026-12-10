@@ -60,3 +60,25 @@ export function pageAtPath({
     .flatMap((realm) => realmPages({ realm }))
     .find((ref) => realmPagePath(ref) === pathname);
 }
+
+/** The given page in `realm`, or that Realm's Exchange page when the Realm does not have it (ADR 0011: no PoE 2 Cards). */
+export function samePageIn({
+  realm,
+  page,
+}: {
+  realm: Realm;
+  page: RealmPage;
+}): RealmPageRef {
+  switch (realm) {
+    case "poe1":
+      return { realm, page };
+    case "poe2":
+      return page === "cards"
+        ? { realm, page: "exchange" }
+        : { realm, page };
+    default: {
+      const _exhaustive: never = realm;
+      return _exhaustive;
+    }
+  }
+}

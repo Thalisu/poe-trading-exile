@@ -3,7 +3,12 @@ import { afterAll, beforeEach, expect, test } from "vitest";
 import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import { REALM_TYPES } from "@/lib/economy/realms";
 import { leagueDay } from "@/lib/economy/types";
-import { selectionHref, type AddressParams } from "@/lib/ranking/address";
+import {
+  readAddress,
+  realmSwitchHref,
+  selectionHref,
+  type AddressParams,
+} from "@/lib/ranking/address";
 import type { RankingQuery, RankingSelection } from "@/lib/ranking/contract";
 import { readRanking } from "@/lib/ranking/ranking";
 import { readSelection } from "@/lib/ranking/selection";
@@ -549,5 +554,26 @@ test("reopens the Exchange page at its defaults in the same Base currency when i
   } finally {
     await reader.close();
     await store.close();
+  }
+});
+
+test("opens the same page in the other Realm from the Realm switch, with no realm parameter", () => {
+  const switches = [
+    {
+      from: { realm: "poe1", page: "stash" },
+      to: "poe2",
+      path: "/poe2/stash",
+    },
+    { from: { realm: "poe2", page: "exchange" }, to: "poe1", path: "/poe1" },
+  ] as const;
+  for (const { from, to, path } of switches) {
+    const address = new URL(
+      realmSwitchHref({ from, to, address: readAddress({}) }),
+      "https://trading.example",
+    );
+    expect(
+      { path: address.pathname, realm: address.searchParams.getAll("realm") },
+      `${from.realm} ${from.page} to ${to}`,
+    ).toEqual({ path, realm: [] });
   }
 });
