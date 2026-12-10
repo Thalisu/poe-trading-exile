@@ -34,3 +34,15 @@ test("opens every navbar page with the Base currency Chaos and nothing else from
     { ref: { realm: "poe1", page: "cards" }, href: "/poe1/cards?base=chaos" },
   ]);
 });
+
+test("opens every navbar page with the Base currency Divine from a page with no Base currency or a malformed one", () => {
+  const divineLinks = [
+    { ref: { realm: "poe2", page: "exchange" }, href: "/poe2?base=divine" },
+    { ref: { realm: "poe2", page: "stash" }, href: "/poe2/stash?base=divine" },
+  ];
+
+  expect(navbarLinks({ realm: "poe2", params: {} })).toEqual(divineLinks);
+  expect(navbarLinks({ realm: "poe2", params: { base: "gold" } })).toEqual(
+    divineLinks,
+  );
+});
