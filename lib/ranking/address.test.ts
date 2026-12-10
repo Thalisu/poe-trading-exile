@@ -650,3 +650,37 @@ test("keeps on a Realm switch a type the other Realm also has, so Currency on Po
     await store.close();
   }
 });
+
+test("opens PoE 2's Exchange page on PoE 2's default type from the Realm switch on PoE 1's Divination Card, a type PoE 2 does not have", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const href = realmSwitchHref({
+      from: { realm: "poe1", page: "exchange" },
+      to: "poe2",
+      address: readAddress({ type: "DivinationCard" }),
+    });
+
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(href),
+    });
+
+    expect({
+      realm: switched.query.realm,
+      type: switched.query.type,
+      types: switched.types,
+    }).toEqual({
+      realm: "poe2",
+      type: REALM_TYPES.poe2[0],
+      types: REALM_TYPES.poe2,
+    });
+    const ranking = await readRanking({ reader, query: switched.query });
+    expect(ranking.kind).toBe("ranked");
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
