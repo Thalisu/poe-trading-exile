@@ -4,6 +4,7 @@ import {
   navbarLinks,
   pageAtPath,
   readRealmPage,
+  realmPageParams,
   realmPages,
 } from "@/lib/site/realm-pages";
 
@@ -94,4 +95,12 @@ test("reads PoE 1's Cards page from the poe1 route segment, and no page from a s
   });
   expect(readRealmPage({ segment: "poe2", page: "cards" })).toBeUndefined();
   expect(readRealmPage({ segment: "poe3", page: "cards" })).toBeUndefined();
+});
+
+test("lists PoE 1 alone as the Realm whose Cards page is prerendered, and both Realms for the Stash page", () => {
+  expect(realmPageParams({ page: "cards" })).toEqual([{ realm: "poe1" }]);
+  expect(realmPageParams({ page: "stash" })).toEqual([
+    { realm: "poe1" },
+    { realm: "poe2" },
+  ]);
 });

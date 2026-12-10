@@ -25,6 +25,17 @@ export function realmPages({
   return REALM_PAGES[realm].map((page) => ({ realm, page }) as RealmPageRef);
 }
 
+/** One params entry per Realm that has the page, in Realm order, for that page route's generateStaticParams. */
+export function realmPageParams({
+  page,
+}: {
+  page: RealmPage;
+}): Pick<RealmPageRef, "realm">[] {
+  return realmSchema.options
+    .filter((realm) => realmPages({ realm }).some((ref) => ref.page === page))
+    .map((realm) => ({ realm }));
+}
+
 /** The page an untrusted route segment opens, or undefined when the segment is no Realm or its Realm has no such page. */
 export function readRealmPage({
   segment,
