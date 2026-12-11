@@ -1,7 +1,11 @@
 import { realmPagePath } from "@/lib/site/realm-pages";
 import { realmLeagueNames } from "./backend/leagues";
 import { expect, test } from "./fixtures/league-store";
+import { recordDataRequests } from "./pages/data-requests";
 import { RankingPage } from "./pages/ranking.page";
+
+/** The Exchange page polls the sync status every 10 s; the watch outlasts one period with margin for a late timer. */
+const pollPeriodWithMargin = 10_000 + 3_000;
 
 test("PoE 1's Cards address opens the Cards page, not the not-found page and not the Exchange ranking", async ({
   page,
@@ -73,4 +77,30 @@ test("with no League stored for PoE 1, PoE 1's Cards address still opens the Car
       `${cardsAddress} shows no note that no League is synced`,
     ).toHaveCount(0);
   });
+});
+
+test("while PoE 1's Cards page is open, the browser asks for no prices and no sync status, through a full sync-status poll period", async ({
+  page,
+}) => {
+  test.setTimeout(30_000 + pollPeriodWithMargin);
+  const ranking = new RankingPage(page);
+  const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
+  const dataRequests = recordDataRequests(page);
+
+  await page.goto(cardsAddress);
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("heading", { level: 1, name: "Cards", exact: true }),
+    `${cardsAddress} shows the Cards page, so the quiet below is the Cards page's`,
+  ).toBeVisible();
+  await ranking.untilInteractive();
+  // The window is the observation itself: a poll the page started would only be sent once a period has passed.
+  await page.waitForTimeout(pollPeriodWithMargin);
+
+  // No screen shows a request the page should never send, so the browser's own requests are the outcome.
+  expect(
+    dataRequests,
+    `${cardsAddress} sends no data request while it stays open`,
+  ).toEqual([]);
 });
