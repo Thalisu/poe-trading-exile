@@ -1,6 +1,7 @@
 import { realmPagePath } from "@/lib/site/realm-pages";
 import { realmLeagueNames } from "./backend/leagues";
 import { expect, test } from "./fixtures/league-store";
+import { CardsPage } from "./pages/cards.page";
 import { recordDataRequests } from "./pages/data-requests";
 import { RankingPage } from "./pages/ranking.page";
 
@@ -11,14 +12,13 @@ test("PoE 1's Cards address opens the Cards page, not the not-found page and not
   page,
 }) => {
   const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
   const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
 
   await page.goto(cardsAddress);
 
   await expect(
-    page
-      .getByRole("main")
-      .getByRole("heading", { level: 1, name: "Cards", exact: true }),
+    cards.heading,
     `${cardsAddress} shows the Cards page`,
   ).toBeVisible();
   await expect(page).toHaveURL((url) => url.pathname === cardsAddress);
@@ -53,6 +53,7 @@ test("with no League stored for PoE 1, PoE 1's Cards address still opens the Car
   withEmptyRealm,
 }) => {
   const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
   const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
 
   // The ranking flows seed poe1 too, so it is emptied only once their seeds are gone, and stays closed to new seeds while the page renders.
@@ -66,9 +67,7 @@ test("with no League stored for PoE 1, PoE 1's Cards address still opens the Car
     await page.goto(cardsAddress);
 
     await expect(
-      page
-        .getByRole("main")
-        .getByRole("heading", { level: 1, name: "Cards", exact: true }),
+      cards.heading,
       `${cardsAddress} shows the Cards page with no League stored`,
     ).toBeVisible();
     await expect(page).toHaveURL((url) => url.pathname === cardsAddress);
@@ -84,14 +83,13 @@ test("while PoE 1's Cards page is open, the browser asks for no prices and no sy
 }) => {
   test.setTimeout(30_000 + pollPeriodWithMargin);
   const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
   const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
   const dataRequests = recordDataRequests(page);
 
   await page.goto(cardsAddress);
   await expect(
-    page
-      .getByRole("main")
-      .getByRole("heading", { level: 1, name: "Cards", exact: true }),
+    cards.heading,
     `${cardsAddress} shows the Cards page, so the quiet below is the Cards page's`,
   ).toBeVisible();
   await ranking.untilInteractive();
@@ -103,4 +101,26 @@ test("while PoE 1's Cards page is open, the browser asks for no prices and no sy
     dataRequests,
     `${cardsAddress} sends no data request while it stays open`,
   ).toEqual([]);
+});
+
+test("PoE 1's Cards page opened in Chaos keeps base=chaos in its address once it has loaded", async ({
+  page,
+}) => {
+  const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
+  const cardsInChaos = `${realmPagePath({ realm: "poe1", page: "cards" })}?base=chaos`;
+
+  await page.goto(cardsInChaos);
+  await expect(
+    cards.heading,
+    `${cardsInChaos} shows the Cards page`,
+  ).toBeVisible();
+  // A client-side rewrite of the address would only land once the router has hydrated.
+  await ranking.untilInteractive();
+
+  // The navbar links and the Realm switch read the Base currency from the address, so the address is the outcome.
+  await expect(
+    page,
+    `${cardsInChaos} keeps its address, Base currency included, once loaded`,
+  ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsInChaos);
 });
