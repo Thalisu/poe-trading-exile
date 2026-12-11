@@ -48,10 +48,20 @@ export class RankingPage {
   readonly layout: RankingLayout;
   /** The note shown in place of the tables when no League is selected. */
   readonly noLeagueSelected: Locator;
+  /** The note shown in place of the tables when the Realm has no League stored yet. */
+  readonly noLeagueSynced: Locator;
 
   constructor(private readonly page: Page) {
     this.overviewPanel = new OverviewPanel(page);
     this.layout = new RankingLayout(this);
+    this.noLeagueSynced = page
+      .getByText(
+        "No leagues synced yet. The first sync starts within 4 hours.",
+        {
+          exact: true,
+        },
+      )
+      .filter({ visible: true });
     this.noLeagueSelected = page
       .getByText("Select a league to see its ranking.", { exact: true })
       .filter({ visible: true });
