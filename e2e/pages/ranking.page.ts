@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import type { Realm } from "@/lib/economy/types";
 
 import { OverviewPanel } from "./overview-panel.page";
 import { RankingLayout } from "./ranking-layout.page";
@@ -73,15 +74,20 @@ export class RankingPage {
       .filter({ has: this.showNewDataButton });
   }
 
-  /** Opens the screen with no query string, in its default state; with `selection`, pinned to those Leagues ranked by `rankBy`. */
+  /**
+   * Opens the screen with no query string, in its default state; with `selection`, pinned to those Leagues ranked by `rankBy`,
+   * in `realm` when given, else in the default Realm, PoE 1.
+   */
   async goto(selection?: {
     leagues: readonly string[];
     rankBy: string;
+    realm?: Realm;
   }): Promise<void> {
     if (selection === undefined) {
       await this.page.goto("/");
     } else {
       const params = new URLSearchParams();
+      if (selection.realm !== undefined) params.set("realm", selection.realm);
       for (const league of selection.leagues) params.append("league", league);
       params.set("rankBy", selection.rankBy);
       await this.page.goto(`/?${params.toString()}`);

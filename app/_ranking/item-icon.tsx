@@ -3,7 +3,8 @@ import type { CSSProperties } from "react";
 import type { ImagePath } from "@/lib/economy/types";
 import "./item-icon.css";
 
-// poe.ninja lists artwork as a path on the official PoE CDN; the same path on poe.ninja's own host answers 404.
+// poe.ninja lists PoE 1 artwork as a path on the official PoE CDN (the same path on poe.ninja's own host answers 404)
+// and PoE 2 artwork as an absolute URL on assets.poe.ninja, which `new URL` keeps as is.
 const POE_CDN_HOST = "https://web.poecdn.com";
 
 /**
