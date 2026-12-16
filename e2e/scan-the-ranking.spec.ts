@@ -194,6 +194,51 @@ test("each row shows the item's icon, name, Change, volume, a sparkline over the
   await expect(overviewArtwork).toHaveJSProperty("naturalWidth", 1);
 });
 
+test("a PoE 2 item whose artwork poe.ninja lists on its asset host shows it from that URL, while an item listed with a CDN path still loads from the PoE CDN", async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const assetHostArtwork =
+    "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp";
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(dayZero),
+      histories: oneRiserOneFaller,
+      images: [assetHostArtwork],
+    }),
+  );
+  const ranking = new RankingPage(page);
+  await servePoeCdnArtwork(page);
+
+  await ranking.goto({
+    realm: "poe2",
+    leagues: [league.name],
+    rankBy: league.name,
+  });
+
+  const riserArtwork = ranking.itemArtwork(
+    ranking.row("Risers", "item-0"),
+    "item-0",
+  );
+  await expect(riserArtwork).toHaveJSProperty("src", assetHostArtwork);
+  await expect(riserArtwork).toHaveJSProperty("naturalWidth", 1);
+
+  const fallerArtwork = ranking.itemArtwork(
+    ranking.row("Fallers", "item-1"),
+    "item-1",
+  );
+  await expect(fallerArtwork).toHaveJSProperty(
+    "src",
+    "https://web.poecdn.com/gen/image/item-1.png",
+  );
+  await expect(fallerArtwork).toHaveJSProperty("naturalWidth", 1);
+});
+
 test("Show low volume adds the items under the volume floor at their rank, each marked low volume, and turning it off removes them again", async ({
   page,
   seedLeague,

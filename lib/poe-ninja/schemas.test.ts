@@ -29,9 +29,39 @@ describe("overviewSchema item image", () => {
   });
 
   test.each([
+    {
+      placement: "an item",
+      build: overviewWithFirstImage,
+      changedId: (overview: ExchangeOverview) => overview.items[0].id,
+    },
+    {
+      placement: "a core item",
+      build: overviewWithFirstCoreImage,
+      changedId: (overview: ExchangeOverview) => overview.core.items[0].id,
+    },
+  ])(
+    "keeps an https URL on assets.poe.ninja unchanged as $placement's image",
+    ({ build, changedId }) => {
+      const image =
+        "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp";
+      const overview = build(image);
+
+      const parsed = overviewSchema.safeParse(overview);
+
+      expect(
+        parsed.success &&
+          parsed.data.items.find(({ itemId }) => itemId === changedId(overview))
+            ?.image,
+      ).toBe(image);
+    },
+  );
+
+  test.each([
     ["a protocol-relative path", "//evil.example/x.png"],
     ["a path without a leading slash", "@evil.example/x.png"],
     ["a backslash path", "/\\evil.example/x.png"],
+    ["an https URL on another host", "https://evil.example/x.png"],
+    ["an http URL on poe.ninja's asset host", "http://assets.poe.ninja/x.png"],
   ])("rejects an item image that is %s", (_form, image) => {
     expect(
       overviewSchema.safeParse(overviewWithFirstImage(image)).success,
@@ -42,6 +72,8 @@ describe("overviewSchema item image", () => {
     ["a protocol-relative path", "//evil.example/x.png"],
     ["a path without a leading slash", "@evil.example/x.png"],
     ["a backslash path", "/\\evil.example/x.png"],
+    ["an https URL on another host", "https://evil.example/x.png"],
+    ["an http URL on poe.ninja's asset host", "http://assets.poe.ninja/x.png"],
   ])("rejects a core item image that is %s", (_form, image) => {
     expect(
       overviewSchema.safeParse(overviewWithFirstCoreImage(image)).success,

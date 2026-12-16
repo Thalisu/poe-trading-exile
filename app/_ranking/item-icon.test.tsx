@@ -33,6 +33,18 @@ test("an item with an image path shows its artwork from the PoE CDN instead of t
   expect(screen.queryByText("CO")).toBeNull();
 });
 
+test("an item whose image poe.ninja lists on assets.poe.ninja shows its artwork from that exact URL instead of the monogram", () => {
+  const assetUrl =
+    "https://assets.poe.ninja/poe2/items/stackablecurrency/currencyaddmodtorare.webp";
+  render(<ItemIcon name="Exalted Orb" image={imagePathOf(assetUrl)} />);
+
+  const icon = screen.getByRole("img", { name: "Exalted Orb icon" });
+  expect(new URL(icon.getAttribute("src") ?? "", "http://localhost").href).toBe(
+    assetUrl,
+  );
+  expect(screen.queryByText("EO")).toBeNull();
+});
+
 test("an item stored before the store kept images still shows its monogram tile", () => {
   const { container } = render(<ItemIcon name="Chaos Orb" image={null} />);
 

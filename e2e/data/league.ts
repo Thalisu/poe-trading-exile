@@ -104,6 +104,8 @@ export type ItemSeed = {
   readonly type: EconomyType;
   readonly listed: boolean;
   readonly historySynced: boolean;
+  /** Its artwork as poe.ninja lists it: a path on the PoE CDN, or an absolute URL on poe.ninja's asset host. */
+  readonly image: string;
   /** Empty for an item with no history rows stored. */
   readonly history: readonly HistoryDay[];
 };
@@ -125,6 +127,7 @@ export type LeagueSeed = {
  * `dataChangedAt` defaults to null, a League with no history stored; `start` defaults to a Core pair not read yet.
  * `histories[i]` is the i-th listed item's history, stored only under a known `start`; items past its end have none.
  * `types[i]` is the i-th listed item's type; items past its end, and the Core secondary, are Currency.
+ * `images[i]` is the i-th listed item's artwork; items past its end, and the Core secondary, list `/gen/image/{itemId}.png`.
  * `itemPrefix` names the items `{itemPrefix}-{index}`, `item-{index}` by default.
  * `secondaryHistory` adds the Core secondary as one more listed, synced item with that history against the primary,
  * so the ranking can read the secondary as Base currency; the secondary then ranks among the items too.
@@ -138,6 +141,7 @@ export function leagueWithItems(args: {
   start?: LeagueStart;
   histories?: readonly (readonly HistoryDay[])[];
   types?: readonly EconomyType[];
+  images?: readonly string[];
   itemPrefix?: string;
   secondaryHistory?: readonly HistoryDay[];
 }): LeagueSeed {
@@ -145,18 +149,24 @@ export function leagueWithItems(args: {
     args.start !== undefined && args.start.kind !== "unread"
       ? args.start.corePair.secondary
       : corePair.secondary;
+  // A relative path on poe.ninja's host, as its PoE 1 overviews return item art.
+  const cdnPath = (itemId: string) => `/gen/image/${itemId}.png`;
   return {
     realm: args.realm,
     name: `E2E ${randomUUID()}`,
     standing: args.standing ?? "current",
     items: [
-      ...Array.from({ length: args.listed }, (_, index) => ({
-        itemId: `${args.itemPrefix ?? "item"}-${index}`,
-        type: args.types?.[index] ?? "Currency",
-        listed: true,
-        historySynced: index < args.synced,
-        history: args.histories?.[index] ?? [],
-      })),
+      ...Array.from({ length: args.listed }, (_, index) => {
+        const itemId = `${args.itemPrefix ?? "item"}-${index}`;
+        return {
+          itemId,
+          type: args.types?.[index] ?? "Currency",
+          listed: true,
+          historySynced: index < args.synced,
+          image: args.images?.[index] ?? cdnPath(itemId),
+          history: args.histories?.[index] ?? [],
+        };
+      }),
       ...(args.secondaryHistory === undefined
         ? []
         : [
@@ -165,6 +175,7 @@ export function leagueWithItems(args: {
               type: "Currency" as const,
               listed: true,
               historySynced: true,
+              image: cdnPath(secondary),
               history: args.secondaryHistory,
             },
           ]),

@@ -35,18 +35,19 @@ function historyRows(
 
 /** Writes the League, its items and their history to the local database the `next dev` under test reads. */
 export async function insertLeague(seed: LeagueSeed): Promise<void> {
-  const items = seed.items.map(({ itemId, type, listed, historySynced }) => ({
-    realm: seed.realm,
-    league: seed.name,
-    item_id: itemId,
-    details_id: itemId,
-    type,
-    name: itemId,
-    // A relative path on poe.ninja's host, as its overviews return item art.
-    image: `/gen/image/${itemId}.png`,
-    listed,
-    history_synced_at: historySynced ? new Date() : null,
-  }));
+  const items = seed.items.map(
+    ({ itemId, type, listed, historySynced, image }) => ({
+      realm: seed.realm,
+      league: seed.name,
+      item_id: itemId,
+      details_id: itemId,
+      type,
+      name: itemId,
+      image,
+      listed,
+      history_synced_at: historySynced ? new Date() : null,
+    }),
+  );
   const corePair = seed.start.kind === "unread" ? null : seed.start.corePair;
   const dayZero = seed.start.kind === "known" ? seed.start.dayZero : null;
   const history = seed.items.flatMap(({ itemId, history: days }) =>

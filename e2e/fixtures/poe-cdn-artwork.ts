@@ -6,11 +6,15 @@ const onePixelPng = Buffer.from(
 );
 
 /**
- * Serves every item artwork `page` requests from the PoE CDN as a 1x1 PNG, so a flow never depends on the CDN being
- * reachable. An artwork that loaded reads `naturalWidth` 1.
+ * Serves every item artwork `page` requests from the PoE CDN or from poe.ninja's asset host as a 1x1 PNG, so a flow never
+ * depends on either host being reachable. An artwork that loaded reads `naturalWidth` 1.
  */
 export async function servePoeCdnArtwork(page: Page): Promise<void> {
-  await page.route("https://web.poecdn.com/gen/image/**", (route) =>
-    route.fulfill({ contentType: "image/png", body: onePixelPng }),
-  );
+  for (const artwork of [
+    "https://web.poecdn.com/gen/image/**",
+    "https://assets.poe.ninja/**",
+  ])
+    await page.route(artwork, (route) =>
+      route.fulfill({ contentType: "image/png", body: onePixelPng }),
+    );
 }

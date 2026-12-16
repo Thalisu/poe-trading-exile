@@ -17,7 +17,10 @@ export type ItemId = Brand<string, "ItemId">;
 
 export type DetailsId = Brand<string, "DetailsId">;
 
-/** An item image path as poe.ninja's overview lists it, relative to the PoE CDN (web.poecdn.com), not poe.ninja: it starts with one "/" and names no other host. */
+/**
+ * An item image as poe.ninja's overview lists it: either a path relative to the PoE CDN (web.poecdn.com), starting with
+ * one "/" and naming no other host, or an absolute https URL on poe.ninja's asset host (assets.poe.ninja).
+ */
 export type ImagePath = Brand<string, "ImagePath">;
 
 export type IsoDay = Brand<string, "IsoDay">;

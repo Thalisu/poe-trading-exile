@@ -37,7 +37,12 @@ const detailsIdSchema = z.string().transform((id) => id as DetailsId);
 
 const imagePathSchema = z
   .string()
-  .regex(/^\/(?![/\\])/, "not a path on poe.ninja's host")
+  .refine(
+    (image) =>
+      /^\/(?![/\\])/.test(image) ||
+      URL.parse(image)?.origin === "https://assets.poe.ninja",
+    "not a path on the PoE CDN nor a URL on poe.ninja's asset host",
+  )
   .transform((path) => path as ImagePath);
 
 export const overviewSchema = z
