@@ -178,19 +178,7 @@ test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past 
         rankBy: poe1League.name,
       });
 
-      // Each change writes the address the next one builds on, so each waits for its own to land first.
-      await ranking.segment("Base currency", "Chaos").click();
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("base") === "chaos",
-      );
-      await ranking.upToDay.fill("7");
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("upTo") === "7",
-      );
-      await ranking.toggleLowVolume();
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("lowVolume") === "shown",
-      );
+      await ranking.rankInChaosWithLowVolumeUpTo(7);
       await ranking.typeSelect.selectOption({ label: "Divination Card" });
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("type") === "DivinationCard",

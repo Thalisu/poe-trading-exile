@@ -214,6 +214,25 @@ export class RankingPage {
     await this.lowVolumeSwitch.locator("xpath=ancestor::label[1]").click();
   }
 
+  /**
+   * Ranks in Chaos up to League day `day` with low volume shown, from an address at the default of all three. Each change
+   * writes the address the next one builds on, so each waits for its own to land first.
+   */
+  async rankInChaosWithLowVolumeUpTo(day: number): Promise<void> {
+    await this.segment("Base currency", "Chaos").click();
+    await expect(this.page).toHaveURL(
+      (url) => url.searchParams.get("base") === "chaos",
+    );
+    await this.upToDay.fill(String(day));
+    await expect(this.page).toHaveURL(
+      (url) => url.searchParams.get("upTo") === String(day),
+    );
+    await this.toggleLowVolume();
+    await expect(this.page).toHaveURL(
+      (url) => url.searchParams.get("lowVolume") === "shown",
+    );
+  }
+
   /** The tab currently ranking the tables. */
   activeRankByTab(): Locator {
     return this.rankByTabs.getByRole("tab", { selected: true });

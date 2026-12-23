@@ -33,6 +33,18 @@ const poe1CurrentAndPrevious = (): readonly [LeagueSeed, LeagueSeed] => [
   }),
 ];
 
+/** A current PoE 2 League whose items move the other way from PoE 1's, so its ranking would not pass for PoE 1's. */
+const poe2MovingTheOtherWay = (): LeagueSeed =>
+  leagueWithItems({
+    realm: "poe2",
+    standing: "current",
+    listed: 2,
+    synced: 2,
+    start: known(currentDay),
+    histories: [daily([1, 0.9, 0.8, 0.75]), daily([1, 1.1, 1.2, 1.3])],
+    itemPrefix: "poe2-item",
+  });
+
 /** PoE 1's defaults over the two seeded Leagues: Divine, up to League day 3, low volume hidden, ranked by the current one. */
 const poe1Defaults = (
   current: LeagueSeed,
@@ -84,18 +96,7 @@ test("an old link to the site root carrying the PoE 2 realm, a League, its Rank 
     "PoE 1 default",
     async ([current, previous]) => {
       // Seeded once PoE 1 is held, so every flow takes the PoE 1 lock before the PoE 2 one and none waits on the other.
-      // Its items move the other way, so its ranking would not pass for PoE 1's.
-      const poe2League = await seedLeague(
-        leagueWithItems({
-          realm: "poe2",
-          standing: "current",
-          listed: 2,
-          synced: 2,
-          start: known(currentDay),
-          histories: [daily([1, 0.9, 0.8, 0.75]), daily([1, 1.1, 1.2, 1.3])],
-          itemPrefix: "poe2-item",
-        }),
-      );
+      const poe2League = await seedLeague(poe2MovingTheOtherWay());
       const oldLink = new URLSearchParams({
         realm: "poe2",
         league: poe2League.name,
@@ -128,18 +129,7 @@ test("a PoE 1 address carrying the PoE 2 realm in its query shows PoE 1's Exchan
     "PoE 1 default",
     async ([current, previous]) => {
       // Seeded once PoE 1 is held, so every flow takes the PoE 1 lock before the PoE 2 one and none waits on the other.
-      // Its items move the other way, so its ranking would not pass for PoE 1's.
-      const poe2League = await seedLeague(
-        leagueWithItems({
-          realm: "poe2",
-          standing: "current",
-          listed: 2,
-          synced: 2,
-          start: known(currentDay),
-          histories: [daily([1, 0.9, 0.8, 0.75]), daily([1, 1.1, 1.2, 1.3])],
-          itemPrefix: "poe2-item",
-        }),
-      );
+      const poe2League = await seedLeague(poe2MovingTheOtherWay());
 
       await page.goto("/poe1?realm=poe2");
 

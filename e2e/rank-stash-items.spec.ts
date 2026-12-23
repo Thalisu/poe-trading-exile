@@ -70,19 +70,7 @@ test('pressing Stash on PoE 1\'s Exchange page left in Chaos at another "Up to d
 
       await ranking.goto();
 
-      // Each change writes the address the next one builds on, so each waits for its own to land first.
-      await ranking.segment("Base currency", "Chaos").click();
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("base") === "chaos",
-      );
-      await ranking.upToDay.fill("7");
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("upTo") === "7",
-      );
-      await ranking.toggleLowVolume();
-      await expect(page).toHaveURL(
-        (url) => url.searchParams.get("lowVolume") === "shown",
-      );
+      await ranking.rankInChaosWithLowVolumeUpTo(7);
       await ranking.rankByTab(ended.name).click();
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("rankBy") === ended.name,
