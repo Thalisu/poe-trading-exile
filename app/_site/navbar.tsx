@@ -10,9 +10,9 @@ import {
   type AddressParams,
 } from "@/lib/ranking/address";
 import {
+  navbarLinks,
   pageAtPath,
   realmPagePath,
-  realmPages,
   samePageIn,
   type RealmPage,
 } from "@/lib/site/realm-pages";
@@ -81,6 +81,9 @@ function NavbarRow({
       ? undefined
       : samePageIn({ realm: shownRealm, page }).page;
 
+  const links = navbarLinks({ realm: shownRealm, params });
+  const home = links.find(({ ref }) => ref.page === "exchange");
+
   const switchRealm = (next: Realm) =>
     startSwitch(() => {
       showRealm(next);
@@ -98,17 +101,19 @@ function NavbarRow({
     <div className="navbar-row">
       <Link
         className="wordmark"
-        href={realmPagePath({ realm: shownRealm, page: "exchange" })}
+        href={
+          home?.href ?? realmPagePath({ realm: shownRealm, page: "exchange" })
+        }
       >
         Trading Exile
       </Link>
       <nav aria-label="Pages">
         <ul className="navbar-pages">
-          {realmPages({ realm: shownRealm }).map((ref) => (
+          {links.map(({ ref, href }) => (
             <li key={ref.page}>
               <Link
                 className="navbar-page"
-                href={realmPagePath(ref)}
+                href={href}
                 aria-current={ref.page === current ? "page" : undefined}
               >
                 {PAGE_LABELS[ref.page]}
