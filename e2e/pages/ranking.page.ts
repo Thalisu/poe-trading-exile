@@ -7,11 +7,14 @@ import { escapeRegExp } from "./text";
 
 export type RankingTableTitle = "Risers" | "Fallers";
 
-/** A row the ranking is expected to hold: its item, its Change, and whether it is marked low volume. */
+/** A row the ranking is expected to hold: its item, its Change, and whether its page tags it as under the floor. */
 export type ExpectedRow = {
   readonly item: string;
   readonly change: string;
+  /** Tagged "low volume", on the Exchange page. */
   readonly lowVolume?: boolean;
+  /** Tagged "few listings", on the Stash page; `StashPage.expectSelection` reads it, and holds every other row to no tag. */
+  readonly fewListings?: boolean;
 };
 
 /** The Leagues an address names, and the one of them its tables are ranked by. */

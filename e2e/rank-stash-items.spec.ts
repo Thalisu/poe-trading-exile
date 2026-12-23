@@ -333,3 +333,89 @@ test('both Stash tables measure items by a "Listings" column, titled as the aver
     ).toHaveText(average);
   }
 });
+
+test('"Show few listings" adds the items averaging under 10 listings a day at the rank their Change gives, each tagged "few listings" and no other item, and turning it off hides them again', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1])],
+    }),
+  );
+  // The floor is on the average over days 0 to 3: the thin items average 9.75, over 10 on one day, and the "at-floor" ones
+  // average exactly 10, under it on two.
+  const thin = [12, 9, 9, 9];
+  const atFloor = [4, 6, 10, 20];
+  const histories = {
+    "stash-riser": daily([1, 1, 1, 2]),
+    "stash-at-floor-riser": daily([1, 1, 1, 1.5], atFloor),
+    "stash-thin-riser": daily([1, 1, 1, 4], thin),
+    "stash-faller": daily([1, 1, 1, 0.5]),
+    "stash-at-floor-faller": daily([1, 1, 1, 0.8], atFloor),
+    "stash-thin-faller": daily([1, 1, 1, 0.25], thin),
+  };
+  await startStashPass({ seed: league, itemIds: Object.keys(histories) });
+  await settleStashItems({ seed: league, histories });
+  const risers = [
+    { item: "stash-riser", change: "+100%" },
+    { item: "stash-at-floor-riser", change: "+50%" },
+  ];
+  const fallers = [
+    { item: "stash-faller", change: "-50%" },
+    { item: "stash-at-floor-faller", change: "-20%" },
+  ];
+  const fewListingsHidden = {
+    base: "Divine",
+    type: "Unique Weapon",
+    upToDay: 3,
+    fewListingsShown: false,
+    rankBy: league.name,
+    leagues: [league.name],
+    itemsMatching: "stash-",
+    risers,
+    fallers,
+  } as const;
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  await stash.expectSelection(fewListingsHidden);
+
+  await stash.toggleFewListings();
+
+  await stash.expectSelection({
+    ...fewListingsHidden,
+    fewListingsShown: true,
+    risers: [
+      { item: "stash-thin-riser", change: "+300%", fewListings: true },
+      ...risers,
+    ],
+    fallers: [
+      { item: "stash-thin-faller", change: "-75%", fewListings: true },
+      ...fallers,
+    ],
+  });
+  for (const [table, item, rank] of [
+    ["Risers", "stash-thin-riser", "1"],
+    ["Risers", "stash-riser", "2"],
+    ["Fallers", "stash-thin-faller", "1"],
+    ["Fallers", "stash-faller", "2"],
+  ] as const) {
+    await expect(
+      await ranking.cell(table, item, "#"),
+      `${item} ranks ${rank} in ${table} with the thin items shown`,
+    ).toHaveText(rank);
+  }
+
+  await stash.toggleFewListings();
+
+  await stash.expectSelection(fewListingsHidden);
+});

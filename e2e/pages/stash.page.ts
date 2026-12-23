@@ -58,9 +58,17 @@ export class StashPage {
     ]);
   }
 
+  /** Flips "Show few listings" through its text, as a user does: the drawn track covers the switch's own input, so a click on the input never lands. */
+  async toggleFewListings(): Promise<void> {
+    await this.ranking.controls
+      .getByText("Show few listings", { exact: true })
+      .click();
+  }
+
   /**
    * Asserts the controls hold `expected`'s Type and Show few listings, then the rest of the selection and the tables as
-   * `RankingPage.expectSharedSelection` does.
+   * `RankingPage.expectSharedSelection` does, and that the rows expected with `fewListings` are tagged "few listings" and no
+   * other expected row is.
    */
   async expectSelection(expected: ExpectedStashSelection): Promise<void> {
     await expect(
@@ -70,5 +78,19 @@ export class StashPage {
       checked: expected.fewListingsShown,
     });
     await this.ranking.expectSharedSelection(expected);
+    for (const [title, rows] of [
+      ["Risers", expected.risers],
+      ["Fallers", expected.fallers],
+    ] as const) {
+      for (const { item, fewListings = false } of rows) {
+        await expect(
+          this.ranking
+            .row(title, item)
+            .getByText("few listings", { exact: true })
+            .filter({ visible: true }),
+          `${item} in ${title} is ${fewListings ? "" : "not "}tagged "few listings"`,
+        ).toHaveCount(fewListings ? 1 : 0);
+      }
+    }
   }
 }
