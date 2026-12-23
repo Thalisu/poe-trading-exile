@@ -1,3 +1,4 @@
+import { realmPagePath } from "@/lib/site/realm-pages";
 import { dayZeros } from "./data/day-zero";
 import {
   daily,
@@ -8,6 +9,7 @@ import {
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
 import { NotFoundPage } from "./pages/not-found.page";
+import { Navbar } from "./pages/navbar.page";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
 const [currentDay, previousDay] = dayZeros(2);
@@ -315,5 +317,32 @@ test("an address under an unknown Realm, bare or carrying a selection, shows the
         `${address} shows no ${title} table`,
       ).toHaveCount(0);
     }
+  }
+});
+
+test("each Realm's Exchange page names the site once, in the navbar, with no masthead and no note about Day 0 under it", async ({
+  page,
+}) => {
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+
+  for (const realm of ["poe1", "poe2"] as const) {
+    const address = realmPagePath({ realm, page: "exchange" });
+    await page.goto(address);
+    await expect(ranking.heading).toBeVisible();
+    await expect(ranking.controls).toBeVisible();
+
+    await expect(
+      page.getByText(/Change from each league['\u2019]s Day 0, ranked/i),
+      `${address} does not show the retired masthead's note`,
+    ).toHaveCount(0);
+    await expect(
+      navbar.wordmark,
+      `${address} names the site in the navbar`,
+    ).toBeVisible();
+    await expect(
+      page.getByText("Trading Exile", { exact: true }),
+      `${address} names the site nowhere but in the navbar`,
+    ).toHaveCount(1);
   }
 });
