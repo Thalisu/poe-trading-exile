@@ -432,11 +432,20 @@ export class RankingPage {
     item: string,
     column: string,
   ): Promise<Locator> {
+    return this.cellOf(title, this.row(title, item), column);
+  }
+
+  /** `cell` for a `row` already told apart from the others of its name, such as one of two variants of an item. */
+  async cellOf(
+    title: RankingTableTitle,
+    row: Locator,
+    column: string,
+  ): Promise<Locator> {
     const headers = this.table(title).getByRole("columnheader");
     await this.columnHeader(title, column).waitFor();
     const index = (await headers.allInnerTexts()).findIndex(
       (text) => text.trim() === column,
     );
-    return this.row(title, item).locator(":scope > th, :scope > td").nth(index);
+    return row.locator(":scope > th, :scope > td").nth(index);
   }
 }

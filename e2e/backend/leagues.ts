@@ -12,6 +12,7 @@ import type {
   ListingCount,
   Rate,
   StashItemId,
+  StashVariant,
 } from "@/lib/economy/types";
 import {
   corePair,
@@ -175,7 +176,7 @@ export async function startStashPass({
   itemIds?: readonly string[];
   items?: readonly StashItemSeed[];
 }): Promise<void> {
-  const listed = [
+  const listed: readonly StashItemSeed[] = [
     ...itemIds.map((itemId) => ({ itemId, type: defaultStashType })),
     ...items,
   ];
@@ -191,10 +192,10 @@ export async function startStashPass({
             pricedIn: corePair.primary,
             items: listed
               .filter((item) => item.type === type)
-              .map(({ itemId }) => ({
+              .map(({ itemId, name = itemId, variant = null }) => ({
                 itemId: itemId as StashItemId,
-                name: itemId,
-                variant: null,
+                name,
+                variant: variant as StashVariant | null,
                 image: null,
               })),
           },

@@ -140,6 +140,32 @@ export class RankingLayout {
   }
 
   /**
+   * Asserts `right` starts where `left` has ended, on the same line of text: its middle falls within `left`'s height. Reads
+   * the boxes once, so it needs a settle point first.
+   */
+  async expectRightOnTheSameLine(left: Locator, right: Locator): Promise<void> {
+    const [before, after] = await Promise.all([
+      left.boundingBox(),
+      right.boundingBox(),
+    ]);
+    if (before === null || after === null)
+      throw new Error("One of the two elements on the line has no box");
+    expect(
+      after.x,
+      "the second element starts right of the first",
+    ).toBeGreaterThanOrEqual(before.x + before.width);
+    const middle = after.y + after.height / 2;
+    expect(
+      middle,
+      "the second element is not on a line above the first",
+    ).toBeGreaterThan(before.y);
+    expect(
+      middle,
+      "the second element is not on a line below the first",
+    ).toBeLessThan(before.y + before.height);
+  }
+
+  /**
    * Asserts the navbar ends above where `element` starts; `name` names the element in the failure message. Reads the boxes
    * once, so it needs a settle point first.
    */

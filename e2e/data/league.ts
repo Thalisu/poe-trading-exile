@@ -128,6 +128,10 @@ export type ItemSeed = {
 export type StashItemSeed = {
   readonly itemId: string;
   readonly type: StashType;
+  /** The item id by default. */
+  readonly name?: string;
+  /** What tells it from another item of its name, such as "6 links"; none by default, an item priced as one. */
+  readonly variant?: string;
 };
 
 export type LeagueSeed = {

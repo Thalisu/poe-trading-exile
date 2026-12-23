@@ -65,6 +65,11 @@ export class StashPage {
       .click();
   }
 
+  /** Every tag beside the item's name in `row`, such as its variant or "few listings"; a tag has no role, so it is reached by its class. */
+  tags(row: Locator): Locator {
+    return row.getByRole("rowheader").locator(".tag");
+  }
+
   /**
    * Asserts the controls hold `expected`'s Type and Show few listings, then the rest of the selection and the tables as
    * `RankingPage.expectSharedSelection` does, and that the rows expected with `fewListings` are tagged "few listings" and no
