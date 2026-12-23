@@ -1,10 +1,12 @@
 import postgres from "postgres";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import type { StashType } from "@/lib/economy/realms";
 import type {
   IsoDay,
   ItemId,
   LeagueName,
   LeagueStanding,
+  Rate,
   Realm,
   StashItemId,
 } from "@/lib/economy/types";
@@ -65,6 +67,14 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         lastDay,
         pass: passOf(pass),
       }));
+    },
+    async divinePerExalted({ league }) {
+      const rows = await sql<{ day: IsoDay; rate: Rate }[]>`
+        select to_char(day, 'YYYY-MM-DD') as day, rate from item_history
+        where realm = ${league.realm} and league = ${league.name}
+          and item_id = ${BASE_CURRENCY_ITEMS.exalted} and pair = ${BASE_CURRENCY_ITEMS.divine}
+      `;
+      return new Map(rows.map(({ day, rate }) => [day, rate]));
     },
     async stashOverviewEtag({ league, type }) {
       const [row] = await sql<{ etag: Etag | null }[]>`

@@ -35,24 +35,34 @@ export function servedHistory(
 
 /**
  * The stash history rows a sync of `stash`, one League's stash economy by type, should store: one per item and day
- * poe.ninja serves, against `pair`, each entry's `daysAgo` counted back from the day `countedFrom`.
+ * poe.ninja serves, against `pair` (or the one it gives for a type and day), each entry's `daysAgo` counted back from
+ * the day `countedFrom`.
  */
 export function servedStashHistory(
   stash: Record<string, StashTypeEconomy>,
-  { pair, countedFrom }: { pair: string; countedFrom: string },
+  {
+    pair,
+    countedFrom,
+  }: {
+    pair: string | ((type: string, day: string) => string);
+    countedFrom: string;
+  },
 ): StoredStashHistoryRow[] {
   return Object.entries(stash).flatMap(([type, { histories }]) =>
     Object.entries(histories ?? {}).flatMap(([itemId, entries]) =>
-      entries.map(({ daysAgo, value, count }) => ({
-        type,
-        itemId,
-        pair,
-        day: new Date(Date.parse(countedFrom) - daysAgo * 86_400_000)
+      entries.map(({ daysAgo, value, count }) => {
+        const day = new Date(Date.parse(countedFrom) - daysAgo * 86_400_000)
           .toISOString()
-          .slice(0, 10),
-        rate: value,
-        listings: count,
-      })),
+          .slice(0, 10);
+        return {
+          type,
+          itemId,
+          pair: typeof pair === "string" ? pair : pair(type, day),
+          day,
+          rate: value,
+          listings: count,
+        };
+      }),
     ),
   );
 }

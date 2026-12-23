@@ -542,6 +542,41 @@ function stashHistory(
 }
 
 /**
+ * A PoE 2 stash item's history when its type's prices went from Exalted to Divine Orbs: `divinePrices` are its real
+ * daily prices in Divine Orbs, oldest first from `firstDay` to the league's last day, null on a day nobody listed it.
+ * Days up to `lastExaltedDay` are served in Exalted Orbs, at that day's `exaltedPerDivine` (same days, same order).
+ */
+export function switchingStashHistory(
+  divinePrices: readonly (number | null)[],
+  {
+    firstDay,
+    lastExaltedDay,
+    exaltedPerDivine,
+  }: {
+    firstDay: string;
+    lastExaltedDay: string;
+    exaltedPerDivine: readonly number[];
+  },
+): StashHistoryEntry[] {
+  if (divinePrices.length !== exaltedPerDivine.length)
+    throw new Error("a switching history needs one exalted rate per day");
+  const exaltedDays =
+    (Date.parse(lastExaltedDay) - Date.parse(firstDay)) / 86_400_000 + 1;
+  return divinePrices.flatMap((price, index) =>
+    price === null
+      ? []
+      : [
+          {
+            count: 20 + index,
+            value:
+              index < exaltedDays ? price * exaltedPerDivine[index] : price,
+            daysAgo: divinePrices.length - 1 - index,
+          },
+        ],
+  );
+}
+
+/**
  * A league's stash economy for every type in `types`: three items per type, the ids of the type at position `t`
  * being 1000 * (t + 1) + 1 to + 3, so none repeats across types, each with prices and listing counts of its own.
  * Histories run over the `days` days (default 3, at least 3, as many as `leagueEconomy` serves by default) up to the

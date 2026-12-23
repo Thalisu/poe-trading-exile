@@ -1,15 +1,122 @@
 import type { Clock } from "@/lib/clock";
 import { STASH_TYPES } from "@/lib/economy/realms";
-import type { Realm } from "@/lib/economy/types";
-import { createPoeNinjaClient, type Fetch } from "@/lib/poe-ninja/client";
-import type { StashListing, StashStore } from "@/lib/store/stash-contract";
+import type {
+  IsoDay,
+  ItemId,
+  LeagueRef,
+  Rate,
+  Realm,
+  StashItemId,
+  StashPoint,
+} from "@/lib/economy/types";
+import {
+  createPoeNinjaClient,
+  type Conditional,
+  type Etag,
+  type Fetch,
+} from "@/lib/poe-ninja/client";
+import type {
+  PendingStashType,
+  StashListing,
+  StashStore,
+} from "@/lib/store/stash-contract";
+import { settleStashCurrencies } from "@/lib/sync/stash-currencies";
+
+const SAMPLE_SIZE = 20;
+
+/** `items` thinned to at most SAMPLE_SIZE, spread evenly over their order. */
+function sampleOf<T>(items: readonly T[]): readonly T[] {
+  if (items.length <= SAMPLE_SIZE) return items;
+  return Array.from(
+    { length: SAMPLE_SIZE },
+    (_, index) => items[Math.floor((index * items.length) / SAMPLE_SIZE)],
+  );
+}
+
+type ReadHistory = (args: {
+  itemId: StashItemId;
+  etag: Etag | null;
+}) => Promise<Conditional<readonly StashPoint[]>>;
+
+type TypeCurrencies = {
+  /** Answers already read to settle the currencies, not to be asked for again. */
+  readonly answers: ReadonlyMap<
+    StashItemId,
+    Conditional<readonly StashPoint[]>
+  >;
+  readonly currencyOn: (day: IsoDay) => ItemId | undefined;
+};
+
+async function sampledCurrencies(args: {
+  pending: PendingStashType;
+  divinePerExalted: ReadonlyMap<IsoDay, Rate>;
+  readHistory: ReadHistory;
+}): Promise<TypeCurrencies> {
+  const { pending, divinePerExalted, readHistory } = args;
+  const answers = new Map<StashItemId, Conditional<readonly StashPoint[]>>();
+  const histories: (readonly StashPoint[])[] = [];
+  for (const { itemId } of sampleOf(pending.items)) {
+    // An "unchanged" answer would show no prices.
+    const answer = await readHistory({ itemId, etag: null });
+    answers.set(itemId, answer);
+    if (answer.kind === "fresh") histories.push(answer.value);
+  }
+  const currencies = settleStashCurrencies({
+    histories,
+    pricedIn: pending.pricedIn,
+    divinePerExalted,
+  });
+  return { answers, currencyOn: (day) => currencies.get(day) };
+}
+
+async function syncStashType(args: {
+  league: LeagueRef;
+  pending: PendingStashType;
+  lastDay: IsoDay | null;
+  divinePerExalted: ReadonlyMap<IsoDay, Rate> | null;
+  client: ReturnType<typeof createPoeNinjaClient>;
+  clock: Clock;
+  store: StashStore;
+}): Promise<void> {
+  const { league, pending, lastDay, divinePerExalted, client, store } = args;
+  const { type, pricedIn, items } = pending;
+  const readHistory: ReadHistory = ({ itemId, etag }) =>
+    client.stashHistory({ league, type, itemId, lastDay, etag });
+  const { answers, currencyOn }: TypeCurrencies =
+    divinePerExalted === null
+      ? { answers: new Map(), currencyOn: () => pricedIn }
+      : await sampledCurrencies({ pending, divinePerExalted, readHistory });
+  for (const { itemId, etag } of items) {
+    const history =
+      answers.get(itemId) ?? (await readHistory({ itemId, etag }));
+    await store.recordStashItem({
+      league,
+      type,
+      itemId,
+      answer:
+        history.kind === "fresh"
+          ? {
+              ...history,
+              value: history.value.flatMap((point) => {
+                const pair = currencyOn(point.day);
+                return pair === undefined ? [] : [{ ...point, pair }];
+              }),
+            }
+          : history,
+      at: new Date(args.clock.now()),
+    });
+  }
+}
 
 /**
  * Gives each stored League of the Realms with a pass to do one Stash pass. A League without a pass
  * begins one: the overview of every type of the Realm's stash list is read, sent with the stored etag,
  * before the store starts the pass with its total; a League with nothing listed is left with nothing
  * written. A League with a running pass resumes it without reading any overview. Either way the history
- * of each pending item is then read and recorded against its type's currency, and the pass completed.
+ * of each pending item is then read and recorded, and the pass completed. In PoE 1 every day is recorded
+ * against its type's currency. In PoE 2 that currency holds for the latest day only, so a sample of each
+ * type's pending items is read first, without etags, to settle the currency of each day; a day left
+ * unsettled is not recorded.
  * A League whose pass is complete is left alone, as is an ended League with no stored last day, whose
  * history's days could not be dated. Any failed request rejects and ends the run.
  */
@@ -42,34 +149,18 @@ export async function syncStash(args: {
       });
       if (start.kind === "nothing-listed") continue;
     }
-    for (const { type, pricedIn, items } of await store.pendingStashItems({
-      league,
-    })) {
-      for (const { itemId, etag } of items) {
-        const history = await client.stashHistory({
-          league,
-          type,
-          itemId,
-          lastDay: standing === "ended" ? lastDay : null,
-          etag,
-        });
-        await store.recordStashItem({
-          league,
-          type,
-          itemId,
-          answer:
-            history.kind === "fresh"
-              ? {
-                  ...history,
-                  value: history.value.map((point) => ({
-                    ...point,
-                    pair: pricedIn,
-                  })),
-                }
-              : history,
-          at: new Date(args.clock.now()),
-        });
-      }
+    const divinePerExalted =
+      league.realm === "poe2" ? await store.divinePerExalted({ league }) : null;
+    for (const pending of await store.pendingStashItems({ league })) {
+      await syncStashType({
+        league,
+        pending,
+        lastDay: standing === "ended" ? lastDay : null,
+        divinePerExalted,
+        client,
+        clock: args.clock,
+        store,
+      });
     }
     await store.completeStashPass({ league, at: new Date(args.clock.now()) });
   }

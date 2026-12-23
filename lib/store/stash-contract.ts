@@ -3,6 +3,7 @@ import type {
   IsoDay,
   ItemId,
   LeagueRef,
+  Rate,
   Realm,
   StashItemId,
   StashOverview,
@@ -60,6 +61,10 @@ export type StashStore = {
   stashStates(args: {
     realms: readonly Realm[];
   }): Promise<readonly LeagueStashState[]>;
+  /** What one exalted is worth in divine on each day the League's Exchange history holds. */
+  divinePerExalted(args: {
+    league: LeagueRef;
+  }): Promise<ReadonlyMap<IsoDay, Rate>>;
   stashOverviewEtag(args: {
     league: LeagueRef;
     type: StashType;
