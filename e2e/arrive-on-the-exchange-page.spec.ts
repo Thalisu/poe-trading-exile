@@ -7,6 +7,7 @@ import {
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { NotFoundPage } from "./pages/not-found.page";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
 const [currentDay, previousDay] = dayZeros(2);
@@ -291,6 +292,7 @@ test("an address under an unknown Realm, bare or carrying a selection, shows the
     }),
   );
   const ranking = new RankingPage(page);
+  const notFound = new NotFoundPage(page);
   const selection = new URLSearchParams({
     league: poe1League.name,
     rankBy: poe1League.name,
@@ -300,15 +302,9 @@ test("an address under an unknown Realm, bare or carrying a selection, shows the
     await page.goto(address);
 
     await expect(
-      page.getByRole("heading", {
-        name: "This page could not be found.",
-        exact: true,
-      }),
+      notFound.reason,
       `${address} shows the not-found page`,
-    ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "404", exact: true }),
-    ).toBeVisible();
+    ).toHaveText("Page not found.");
     await expect(
       ranking.controls,
       `${address} shows no ranking controls`,

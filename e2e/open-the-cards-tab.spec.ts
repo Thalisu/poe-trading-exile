@@ -3,6 +3,7 @@ import { realmLeagueNames } from "./backend/leagues";
 import { expect, test } from "./fixtures/league-store";
 import { CardsPage } from "./pages/cards.page";
 import { recordDataRequests } from "./pages/data-requests";
+import { NotFoundPage } from "./pages/not-found.page";
 import { RankingPage } from "./pages/ranking.page";
 
 /** The Exchange page polls the sync status every 10 s; the watch outlasts one period with margin for a late timer. */
@@ -13,6 +14,7 @@ test("PoE 1's Cards address opens the Cards page, not the not-found page and not
 }) => {
   const ranking = new RankingPage(page);
   const cards = new CardsPage(page);
+  const notFound = new NotFoundPage(page);
   const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
 
   await page.goto(cardsAddress);
@@ -22,16 +24,12 @@ test("PoE 1's Cards address opens the Cards page, not the not-found page and not
     `${cardsAddress} shows the Cards page`,
   ).toBeVisible();
   await expect(page).toHaveURL((url) => url.pathname === cardsAddress);
-  await expect(
-    page.getByRole("heading", {
-      name: "This page could not be found.",
-      exact: true,
-    }),
-    `${cardsAddress} does not show the not-found page`,
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole("heading", { name: "404", exact: true }),
-  ).toHaveCount(0);
+  for (const reason of ["Page not found.", "PoE 2 has no divination cards."]) {
+    await expect(
+      notFound.reason.filter({ hasText: reason }),
+      `${cardsAddress} does not show the not-found page saying "${reason}"`,
+    ).toHaveCount(0);
+  }
   await expect(
     page.getByRole("heading", { name: "Trading Exile", exact: true }),
     `${cardsAddress} does not show the Exchange page's masthead`,
