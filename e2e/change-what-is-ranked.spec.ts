@@ -223,21 +223,27 @@ test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past 
   );
 });
 
-test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of each, marked in the navbar, with Chaos, "Up to day" 2 and low volume shown as they were', async ({
+test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of each, marked in the navbar, with Chaos, "Up to day" 2 and low volume shown as they were, Currency kept where it was asked for and PoE 2\'s Runes opening PoE 1 on Currency', async ({
   page,
   withSoleLeagues,
 }) => {
   const [poe1Day, poe2Day] = dayZeros(2);
   // Four League days in each Realm, so both hold "Up to day" 2 and neither opens on it: the default is day 3. item-2 trades
-  // under the volume floor, so it ranks only while low volume is shown.
+  // under the volume floor, so it ranks only while low volume is shown. item-3 is of another type than Currency in each
+  // Realm, Essence and Runes, so it ranks only if a switch opens on that type.
   const poe1 = [
     leagueWithItems({
       realm: "poe1",
       standing: "current",
-      listed: 3,
-      synced: 3,
+      listed: 4,
+      synced: 4,
       start: known(poe1Day),
-      histories: [...oneRiserOneFaller, daily([1, 1, 1.1, 1.4], 5)],
+      types: ["Currency", "Currency", "Currency", "Essence"],
+      histories: [
+        ...oneRiserOneFaller,
+        daily([1, 1, 1.1, 1.4], 5),
+        daily([1, 1.3, 1.6, 1.9]),
+      ],
       itemPrefix: "poe1-item",
       secondaryHistory: chaosAtAHundredthOver(4),
     }),
@@ -246,13 +252,15 @@ test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of 
     leagueWithItems({
       realm: "poe2",
       standing: "current",
-      listed: 3,
-      synced: 3,
+      listed: 4,
+      synced: 4,
       start: known(poe2Day),
+      types: ["Currency", "Currency", "Currency", "Runes"],
       histories: [
         daily([1, 2, 3, 4]),
         daily([1, 0.8, 0.6, 0.4]),
         daily([1, 1, 1.2, 1.5], 5),
+        daily([1, 1.3, 1.6, 1.9]),
       ],
       itemPrefix: "poe2-item",
       secondaryHistory: chaosAtAHundredthOver(4),
@@ -286,10 +294,24 @@ test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of 
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("lowVolume") === "shown",
       );
+      // Currency is also what each Realm opens on, so it is picked back from Essence to be asked for.
+      await ranking.typeSelect.selectOption({ label: "Essence" });
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("type") === "Essence",
+      );
+      await ranking.typeSelect.selectOption({ label: "Currency" });
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("type") === "Currency",
+      );
 
       await ranking.segment("Realm", "PoE 2").click();
 
       await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+      expect(
+        new URL(page.url()).searchParams.get("type"),
+        "PoE 2's address still asks for the type picked on PoE 1",
+      ).toBe("Currency");
+      await expect(ranking.typeSelect).toHaveValue("Currency");
       await navbar.expectRealmSelected("PoE 2");
       await navbar.expectCurrentPage("Exchange");
       await ranking.expectSelection({
@@ -303,9 +325,15 @@ test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of 
         fallers: [{ item: "poe2-item-1", change: "-40%" }],
       });
 
+      await ranking.typeSelect.selectOption({ label: "Runes" });
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("type") === "Runes",
+      );
+
       await ranking.segment("Realm", "PoE 1").click();
 
       await expect(page).toHaveURL((url) => url.pathname === "/poe1");
+      await expect(ranking.typeSelect).toHaveValue("Currency");
       await navbar.expectRealmSelected("PoE 1");
       await navbar.expectCurrentPage("Exchange");
       await ranking.expectSelection({
