@@ -25,7 +25,10 @@ import type {
   StashInputsReader,
 } from "@/lib/store/stash-contract";
 
-/** Ranks a stash type's items of the "Rank by" League by Change over the Window, with a rank chip per other selected League and the given row compared across them, reading the store only. */
+/** A stash type holds thousands of items, and the page sends and draws every row it is answered. */
+const ROWS_PER_TABLE = 200;
+
+/** Ranks a stash type's items of the "Rank by" League by Change over the Window, with a rank chip per other selected League and the given row compared across them, reading the store only. Each table holds its top 200 ranks, and after them the given item's row when it ranks past those. */
 export async function readStash(args: {
   reader: StashInputsReader;
   query: StashQuery;
@@ -69,8 +72,14 @@ export async function readStash(args: {
     item !== undefined && isRow
       ? compareMarket<StashMarket>({ reading, item })
       : undefined;
+  const bounded = (rows: typeof answer.risers) =>
+    rows.filter(
+      (row, index) => index < ROWS_PER_TABLE || row.item.itemId === item,
+    );
   return {
     ...answer,
+    risers: bounded(answer.risers),
+    fallers: bounded(answer.fallers),
     overview: comparison?.kind === "compared" ? comparison : { kind: "closed" },
   };
 }

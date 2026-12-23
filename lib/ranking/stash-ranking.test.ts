@@ -1148,3 +1148,125 @@ test("opens no overview for an item that is not a row of the ranking, one hidden
     },
   );
 });
+
+/** 205 Risers and 205 Fallers: on Day 2 the strongest ranks first and "Riser 3" 203rd, on Day 1 the order is reversed. */
+const scenarioOf205RowsPerTable = () =>
+  dawnScenario({
+    divineInChaos: [100, 100, 100, 100, 100],
+    items: Array.from({ length: 205 }, (_, index) => index + 1).flatMap(
+      (strength) => [
+        {
+          id: 1000 + strength,
+          name: `Riser ${strength}`,
+          chaosPrices: [1000, 1206 - strength, 1000 + strength, 1000, 1000],
+          listings: [20, 20, 20, 20, 20],
+        },
+        {
+          id: 2000 + strength,
+          name: `Faller ${strength}`,
+          chaosPrices: [1000, 794 + strength, 1000 - strength, 1000, 1000],
+          listings: [20, 20, 20, 20, 20],
+        },
+      ],
+    ),
+  });
+
+const top200 = (name: "Riser" | "Faller") =>
+  Array.from({ length: 200 }, (_, index) => ({
+    name: `${name} ${205 - index}`,
+    rank: index + 1,
+  }));
+
+const namedRanks = (rows: Awaited<ReturnType<typeof rankedStash>>["risers"]) =>
+  rows.map(({ item, rank }) => ({ name: item.name, rank }));
+
+test("answers at most the top 200 rows in Risers and in Fallers, in rank order, however many items of the stash type rank in each", async () => {
+  const scenario = scenarioOf205RowsPerTable();
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const { risers, fallers } = await rankedStash({
+        reader,
+        query: {
+          realm,
+          base: "divine",
+          type,
+          leagues: { kind: "some", rankBy: dawn, others: [] },
+          upTo: leagueDay(2),
+          fewListings: "shown",
+          listingFloor: averageListings(0),
+        },
+        item: undefined,
+      });
+      expect({
+        risers: namedRanks(risers),
+        fallers: namedRanks(fallers),
+      }).toEqual({
+        risers: top200("Riser"),
+        fallers: top200("Faller"),
+      });
+    },
+  );
+});
+
+test("answers the item asked for beyond the top 200 of its table as a row after them at its own rank, with its overview compared", async () => {
+  const scenario = scenarioOf205RowsPerTable();
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const answerFor = (day: number, item: StashItemId | undefined) =>
+        rankedStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [] },
+            upTo: leagueDay(day),
+            fewListings: "shown",
+            listingFloor: averageListings(0),
+          },
+          item,
+        });
+      const dayOne = await answerFor(1, undefined);
+      const askedOnDayTwo = async (name: string) => {
+        const row = [...dayOne.risers, ...dayOne.fallers].find(
+          ({ item }) => item.name === name,
+        );
+        if (row === undefined) throw new Error(`expected ${name} on Day 1`);
+        const { risers, fallers, overview } = await answerFor(
+          2,
+          row.item.itemId,
+        );
+        return {
+          risers: namedRanks(risers),
+          fallers: namedRanks(fallers),
+          overview,
+        };
+      };
+      const opened = (name: string) =>
+        expect.objectContaining({
+          kind: "compared",
+          item: expect.objectContaining({ name }),
+        });
+
+      expect({
+        riser: await askedOnDayTwo("Riser 3"),
+        faller: await askedOnDayTwo("Faller 3"),
+      }).toEqual({
+        riser: {
+          risers: [...top200("Riser"), { name: "Riser 3", rank: 203 }],
+          fallers: top200("Faller"),
+          overview: opened("Riser 3"),
+        },
+        faller: {
+          risers: top200("Riser"),
+          fallers: [...top200("Faller"), { name: "Faller 3", rank: 203 }],
+          overview: opened("Faller 3"),
+        },
+      });
+    },
+  );
+});
