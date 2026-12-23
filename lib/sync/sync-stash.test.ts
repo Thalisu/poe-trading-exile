@@ -2,6 +2,7 @@
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
+import { readSyncStatus } from "@/lib/sync-status/sync-status";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import { syncStash } from "@/lib/sync/sync-stash";
 import { connectStore } from "@/lib/store/league-store";
@@ -1497,6 +1498,93 @@ test.each<{
   },
   60_000,
 );
+
+test("an ended League whose every Stash overview lists no item begins no Stash pass and reads as unread, and the next run asks for its overviews again", async () => {
+  const league = { realm: "poe1", name: "Mirage" } as const;
+  const scenario: PoeNinjaScenario = {
+    poe1: {
+      indexState: {
+        economyLeagues: [],
+        oldEconomyLeagues: [indexStateLeague("poe1", league.name)],
+        buildLeagues: [],
+      },
+      economies: {
+        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+          firstDay: "2026-12-03",
+          days: 3,
+        }),
+      },
+      stash: {
+        [league.name]: Object.fromEntries(
+          STASH_TYPES.poe1.map((type) => [
+            type,
+            { overview: stashOverview("poe1", []) },
+          ]),
+        ),
+      },
+    },
+  };
+
+  await syncExchangeThenStash({
+    realm: "poe1",
+    scenario,
+    at: "2026-12-05T12:00:00Z",
+    etags: true,
+  });
+
+  const stashStore = connectStashStore({
+    databaseUrl: localSupabaseDatabaseUrl,
+  });
+  const reader = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    const states = await stashStore.stashStates({ realms: ["poe1"] });
+    expect(
+      states.map(({ league: { name }, pass }) => ({ name, pass })),
+    ).toEqual([{ name: league.name, pass: { kind: "unstarted" } }]);
+    const { leagues } = await readSyncStatus({
+      reader,
+      clock: fakeClock(Date.parse("2026-12-05T13:00:00Z")),
+      realm: "poe1",
+      market: "stash",
+    });
+    expect(leagues).toMatchObject({
+      kind: "some",
+      leagues: [{ league: league.name, stash: { kind: "unread" } }],
+    });
+  } finally {
+    await stashStore.close();
+    await reader.close();
+  }
+
+  const clock = fakeClock(Date.parse("2026-12-05T18:00:00Z"));
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    etags: true,
+  });
+  await runStashSync({ realm: "poe1", fetch, clock });
+
+  const asked = requests.map(({ url, ifNoneMatch }) => {
+    const { pathname, searchParams } = new URL(url);
+    return {
+      pathname,
+      league: searchParams.get("league"),
+      type: searchParams.get("type"),
+      ifNoneMatch,
+    };
+  });
+  expect(asked).toHaveLength(STASH_TYPES.poe1.length);
+  expect(asked).toEqual(
+    expect.arrayContaining(
+      STASH_TYPES.poe1.map((type) => ({
+        pathname: "/poe1/api/economy/stash/current/item/overview",
+        league: league.name,
+        type,
+        ifNoneMatch: null,
+      })),
+    ),
+  );
+});
 
 test("a League whose overview request of one stash type is always rejected begins no Stash pass, while the run stores the whole of the next League, then rejects", async () => {
   const failing = { realm: "poe1", name: "Covens" } as const;
