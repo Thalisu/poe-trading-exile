@@ -10,8 +10,8 @@ import {
   useTransition,
 } from "react";
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import { REALM_TYPES, type EconomyType } from "@/lib/economy/realms";
-import { type LeagueName, leagueDay, type Realm } from "@/lib/economy/types";
+import type { EconomyType } from "@/lib/economy/realms";
+import { type LeagueName, leagueDay } from "@/lib/economy/types";
 import { selectionHref } from "@/lib/ranking/address";
 import type { RankingSelection, UpToRange } from "@/lib/ranking/contract";
 import {
@@ -22,7 +22,6 @@ import {
   BASE_LABELS,
   LEAGUE_PICKER_ID,
   progressLabel,
-  REALM_LABELS,
   typeLabel,
 } from "./format";
 import { Segmented } from "./segmented";
@@ -34,7 +33,7 @@ type ShownChange = Exclude<
   { kind: "realm" | "open" | "close" }
 >;
 
-/** The selection as the controls show it once `change` lands; only a Realm switch needs the Realm's Leagues and waits for the server. */
+/** The selection as the controls show it once `change` lands; a Realm switch is the navbar's, which these controls never write. */
 function applyShown(
   selection: RankingSelection,
   change: ShownChange,
@@ -64,19 +63,16 @@ function applyShown(
 export function ControlsBar(props: { selection: RankingSelection }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [realm, setRealm] = useOptimistic(props.selection.query.realm);
   const [selection, show] = useOptimistic(props.selection, applyShown);
   const { base, type } = selection.query;
 
-  const visit = (href: string, optimistic?: () => void) => {
-    startTransition(() => {
-      optimistic?.();
-      router.push(href, { scroll: false });
-    });
-  };
-
   const change = (next: ShownChange) =>
-    visit(selectionHref({ selection, change: next }), () => show(next));
+    startTransition(() => {
+      show(next);
+      router.push(selectionHref({ selection, change: next }), {
+        scroll: false,
+      });
+    });
 
   return (
     <div
@@ -85,24 +81,6 @@ export function ControlsBar(props: { selection: RankingSelection }) {
       aria-label="Ranking controls"
       aria-busy={pending}
     >
-      <Segmented
-        legend="Realm"
-        name="realm"
-        options={(["poe1", "poe2"] as const).map((realm) => ({
-          value: realm,
-          label: REALM_LABELS[realm],
-        }))}
-        value={realm}
-        onChange={(next: Realm) =>
-          visit(
-            selectionHref({
-              selection,
-              change: { kind: "realm", realm: next },
-            }),
-            () => setRealm(next),
-          )
-        }
-      />
       <Segmented
         legend="Base currency"
         name="base"
@@ -123,10 +101,7 @@ export function ControlsBar(props: { selection: RankingSelection }) {
             change({ kind: "type", type: next });
           }}
         >
-          {(realm === props.selection.query.realm
-            ? selection.types
-            : REALM_TYPES[realm]
-          ).map((option) => (
+          {selection.types.map((option) => (
             <option key={option} value={option}>
               {typeLabel(option)}
             </option>

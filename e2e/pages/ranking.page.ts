@@ -32,6 +32,8 @@ export type ExpectedSelection = {
 /** The ranking screen, PoE 1's Exchange page at `/poe1`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
 export class RankingPage {
   readonly controls: Locator;
+  /** The navbar across the top of every page, the banner landmark holding the pages and the Realm switch. */
+  readonly navbar: Locator;
   readonly typeSelect: Locator;
   readonly upToDay: Locator;
   readonly lowVolumeSwitch: Locator;
@@ -65,6 +67,7 @@ export class RankingPage {
     this.noLeagueSelected = page
       .getByText("Select a league to see its ranking.", { exact: true })
       .filter({ visible: true });
+    this.navbar = page.getByRole("banner");
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
     this.upToDay = this.controls.getByRole("spinbutton", { name: "Up to day" });
@@ -154,9 +157,9 @@ export class RankingPage {
     ).toBe(false);
   }
 
-  /** The radio of `option` in the controls' segmented choice under `legend`, such as Realm or Base currency. */
+  /** The radio of `option` in the segmented choice named `legend`: the navbar's for Realm, the controls' for any other, such as Base currency. */
   segment(legend: string, option: string): Locator {
-    return this.controls
+    return (legend === "Realm" ? this.navbar : this.controls)
       .getByRole("group", { name: legend, exact: true })
       .getByRole("radio", { name: option, exact: true });
   }
