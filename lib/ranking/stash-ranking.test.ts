@@ -546,3 +546,79 @@ test("starts the Change and series of a Stash item first listed after Day 0 at i
     },
   );
 });
+
+test("answers that none are synced, naming the type and the Rank by League, when that League holds no synced item of the stash type, and answers empty tables when every synced item is under the Listing floor", async () => {
+  const thinType = "UniqueWeapon";
+  const emptyType = "UniqueArmour";
+  const exchange = leagueEconomy(realm, REALM_TYPES[realm], {
+    firstDay: "2026-12-01",
+    days: 5,
+  });
+  const stash = leagueStashEconomy(realm, STASH_TYPES[realm]);
+  const withEveryHistory = (
+    { overview }: (typeof stash)[string],
+    history: readonly StashHistoryEntry[],
+  ) => ({
+    overview,
+    histories: Object.fromEntries(
+      overview.lines.map(({ id }) => [String(id), history]),
+    ),
+  });
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: {
+        economyLeagues: [
+          indexStateLeague(realm, "Dawn"),
+          indexStateLeague(realm, "Dusk"),
+        ],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: { Dawn: exchange, Dusk: exchange },
+      stash: {
+        Dawn: {
+          ...stash,
+          [thinType]: withEveryHistory(
+            stash[thinType],
+            pricedStashHistory([100, 120, 150, 180, 200], {
+              counts: [1, 2, 3, 2, 1],
+            }),
+          ),
+          [emptyType]: withEveryHistory(stash[emptyType], []),
+        },
+        Dusk: stash,
+      },
+    },
+  };
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn", "Dusk"] },
+    async ({ reader, leagues: [dawn, dusk] }) => {
+      const answerFor = (type: typeof thinType | typeof emptyType) =>
+        readStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [dusk] },
+            upTo: leagueDay(4),
+            fewListings: "hidden",
+            listingFloor: averageListings(10),
+          },
+          item: undefined,
+        });
+
+      expect(await answerFor(emptyType)).toEqual({
+        kind: "none-synced",
+        league: "Dawn",
+        type: "UniqueArmour",
+      });
+      expect(await answerFor(thinType)).toMatchObject({
+        kind: "ranked",
+        risers: [],
+        fallers: [],
+      });
+    },
+  );
+});
