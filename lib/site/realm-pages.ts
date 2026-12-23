@@ -86,20 +86,19 @@ export function pageAtPath({
 }
 
 /** Why an address opens no page, and the Realm the site stands on there. */
-export type NotFoundAddress = {
-  readonly kind: "no-divination-cards";
-  readonly realm: "poe2";
-};
+export type NotFoundAddress =
+  | { readonly kind: "no-divination-cards"; readonly realm: "poe2" }
+  | { readonly kind: "page-not-found"; readonly realm: "poe1" };
 
-/** Why a route path is not found, or undefined when the path has no specific reason. */
+/** What an address that opened no page answers. Total over every pathname: only "/poe2/cards" has a reason of its own, and a path pageAtPath knows but no route serves yet reads as the generic one. For the navbar's Realm, ask pageAtPath first. */
 export function notFoundAt({
   pathname,
 }: {
   pathname: string;
-}): NotFoundAddress | undefined {
+}): NotFoundAddress {
   return pathname === "/poe2/cards"
     ? { kind: "no-divination-cards", realm: "poe2" }
-    : undefined;
+    : { kind: "page-not-found", realm: "poe1" };
 }
 
 /** The given page in `realm`, or that Realm's Exchange page when the Realm does not have it (ADR 0011: no PoE 2 Cards). */

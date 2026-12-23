@@ -112,3 +112,13 @@ test("answers PoE 2's Cards address as not found because PoE 2 has no divination
     realm: "poe2",
   });
 });
+
+test("answers any other unknown address with the generic not found, and PoE 1 as the navbar's Realm", () => {
+  const generic = { kind: "page-not-found", realm: "poe1" };
+
+  expect(notFoundAt({ pathname: "/poe3" })).toEqual(generic);
+  expect(notFoundAt({ pathname: "/poe3/cards" })).toEqual(generic);
+  expect(notFoundAt({ pathname: "/poe1/unknown" })).toEqual(generic);
+  expect(notFoundAt({ pathname: "/poe2/unknown" })).toEqual(generic);
+  expect(notFoundAt({ pathname: "/poe2/cards/extra" })).toEqual(generic);
+});
