@@ -122,19 +122,17 @@ export class RankingPage {
   }
 
   /**
-   * Opens the screen with no query string, in its default state; with `selection`, pinned to those Leagues ranked by `rankBy`,
-   * in `realm` when given, else in the default Realm, PoE 1.
+   * Opens PoE 1's Exchange page with no query string, in its default state; with `selection`, pinned to those Leagues ranked
+   * by `rankBy`. `path` opens another ranking page the same way.
    */
-  async goto(selection?: {
-    leagues: readonly string[];
-    rankBy: string;
-    realm?: Realm;
-  }): Promise<void> {
+  async goto(
+    selection?: PinnedLeagues,
+    path: "/poe1" | "/poe1/stash" = "/poe1",
+  ): Promise<void> {
     if (selection === undefined) {
       await this.page.goto(path);
     } else {
       const params = new URLSearchParams();
-      if (selection.realm !== undefined) params.set("realm", selection.realm);
       for (const league of selection.leagues) params.append("league", league);
       params.set("rankBy", selection.rankBy);
       await this.page.goto(`${path}?${params.toString()}`);
