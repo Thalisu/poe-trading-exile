@@ -4,10 +4,18 @@ import type { Locator, Page } from "@playwright/test";
 export class CardsPage {
   /** The Cards page's own title, the level-1 heading "Cards" in the `main` landmark, which tells it apart from the not-found page. */
   readonly heading: Locator;
+  /** The line telling the trader the Cards page is still to come, in the `main` landmark. */
+  readonly workInProgress: Locator;
 
   constructor(page: Page) {
-    this.heading = page
-      .getByRole("main")
-      .getByRole("heading", { level: 1, name: "Cards", exact: true });
+    const main = page.getByRole("main");
+    this.heading = main.getByRole("heading", {
+      level: 1,
+      name: "Cards",
+      exact: true,
+    });
+    this.workInProgress = main.getByText("This page is a work in progress.", {
+      exact: true,
+    });
   }
 }

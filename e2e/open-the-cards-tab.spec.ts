@@ -124,7 +124,7 @@ test("PoE 1's Cards page opened in Chaos keeps base=chaos in its address once it
   ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsInChaos);
 });
 
-test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page under the navbar, with Cards the one page marked and the address still in Chaos", async ({
+test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page under the navbar, saying it is a work in progress, with Cards the one page marked and the address still in Chaos", async ({
   page,
 }) => {
   const ranking = new RankingPage(page);
@@ -148,6 +148,14 @@ test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page unde
     "pressing Cards opens the Cards page",
   ).toBeVisible();
   await ranking.layout.expectUnderNavbar(cards.heading, "the Cards page");
+  await expect(
+    cards.workInProgress,
+    "the Cards page says it is a work in progress, so it does not read as broken",
+  ).toBeVisible();
+  await ranking.layout.expectUnderNavbar(
+    cards.workInProgress,
+    "the line saying the Cards page is a work in progress",
+  );
   await expect(
     page,
     "the Cards page opens with the Base currency kept",
