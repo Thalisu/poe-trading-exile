@@ -84,12 +84,11 @@ function NavbarRow({
   const switchRealm = (next: Realm) =>
     startSwitch(() => {
       showRealm(next);
-      const { base, upTo, lowVolume } = readAddress(params);
       router.push(
         realmSwitchHref({
           from: samePageIn({ realm, page: page ?? "exchange" }),
           to: next,
-          address: { base, upTo, lowVolume },
+          address: readAddress(params),
         }),
         { scroll: false },
       );
