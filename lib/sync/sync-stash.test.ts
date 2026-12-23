@@ -967,6 +967,25 @@ test("a second PoE 2 Stash pass stores the days poe.ninja served since the first
   );
 });
 
+const listedItems = (stash: Record<string, StashTypeEconomy>) =>
+  Object.entries(stash)
+    .flatMap(([listedType, { overview }]) =>
+      overview.lines.map(({ id }) => `${listedType} ${id}`),
+    )
+    .sort();
+
+const itemsAskedFor = (requests: readonly ServedRequest[]) =>
+  requests
+    .map(({ url }) => new URL(url))
+    .filter(({ pathname }) =>
+      pathname.endsWith("/stash/current/item/history"),
+    )
+    .map(
+      ({ searchParams }) =>
+        `${searchParams.get("type")} ${searchParams.get("id")}`,
+    )
+    .sort();
+
 test("a second Stash pass requests no history for an item poe.ninja no longer lists and leaves it out of the pass's total, and a later pass that lists the item again requests its history again", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
   const type = "UniqueArmour";
@@ -998,23 +1017,6 @@ test("a second Stash pass requests no history for an item poe.ninja no longer li
       },
       at: `${lastDay}T12:00:00Z`,
     });
-  const listedItems = (stash: Record<string, StashTypeEconomy>) =>
-    Object.entries(stash)
-      .flatMap(([listedType, { overview }]) =>
-        overview.lines.map(({ id }) => `${listedType} ${id}`),
-      )
-      .sort();
-  const itemsAskedFor = (requests: readonly ServedRequest[]) =>
-    requests
-      .map(({ url }) => new URL(url))
-      .filter(({ pathname }) =>
-        pathname.endsWith("/stash/current/item/history"),
-      )
-      .map(
-        ({ searchParams }) =>
-          `${searchParams.get("type")} ${searchParams.get("id")}`,
-      )
-      .sort();
 
   await runPass(withItem, { lastDay: "2026-12-05", exchangeDays: 3 });
 
@@ -1066,6 +1068,50 @@ const servedLeagues = (
     ),
   };
 };
+
+test("a second Stash pass sends each stash type's overview request with the etag the first pass was served for it, and requests the history of every item of the types answered unchanged", async () => {
+  const league = "Covens";
+  const poe1 = servedLeagues("poe1", { current: [league] });
+  const runPass = (at: string) =>
+    syncExchangeThenStash({
+      realm: "poe1",
+      scenario: { poe1 },
+      at,
+      etags: true,
+    });
+  const overviewRequests = (requests: readonly ServedRequest[]) =>
+    requests
+      .filter(({ url }) =>
+        new URL(url).pathname.endsWith("/stash/current/item/overview"),
+      )
+      .map(({ url, ifNoneMatch }) => ({
+        type: new URL(url).searchParams.get("type"),
+        url,
+        ifNoneMatch,
+      }));
+
+  const firstPass = await runPass("2026-12-05T12:00:00Z");
+  const secondPass = await runPass("2026-12-07T12:00:00Z");
+
+  const servedEtags = new Map(
+    overviewRequests(firstPass).map(({ type, url }) => [type, etagFor(url)]),
+  );
+  const sentEtags = overviewRequests(secondPass).map(
+    ({ type, ifNoneMatch }) => ({ type, ifNoneMatch }),
+  );
+  expect(sentEtags).toHaveLength(STASH_TYPES.poe1.length);
+  expect(sentEtags).toEqual(
+    expect.arrayContaining(
+      STASH_TYPES.poe1.map((type) => ({
+        type,
+        ifNoneMatch: servedEtags.get(type),
+      })),
+    ),
+  );
+  expect(itemsAskedFor(secondPass)).toEqual(
+    listedItems(poe1.stash?.[league] ?? {}),
+  );
+}, 60_000);
 
 test("a League that has never finished a Stash pass gets its pass before a League that has finished one starts another, and current Leagues get theirs before ended ones", async () => {
   await syncExchangeThenStash({
