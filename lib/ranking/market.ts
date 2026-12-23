@@ -1,6 +1,6 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
 import type { IsoDay, LeagueDay, LeagueName, Rate } from "@/lib/economy/types";
-import type { Market, Selection } from "@/lib/ranking/contract";
+import type { Market, Selection, Standing } from "@/lib/ranking/contract";
 
 export type MarketHistory<M extends Market> = {
   readonly item: M["item"];
@@ -38,6 +38,7 @@ type LeaguesRead<M extends Market> =
 export type MarketMeasure<M extends Market> = {
   readonly floor: number;
   readonly row: (args: { average: number }) => M["row"];
+  readonly facts: (args: { average: number; standing: Standing }) => M["facts"];
 };
 
 export type MarketReading<M extends Market> = {

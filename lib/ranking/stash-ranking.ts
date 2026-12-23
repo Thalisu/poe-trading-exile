@@ -7,7 +7,12 @@ import {
   type ItemId,
   type StashItemId,
 } from "@/lib/economy/types";
-import { type MarketRead, readLeagues } from "@/lib/ranking/market";
+import {
+  type MarketRead,
+  type MarketReading,
+  readLeagues,
+} from "@/lib/ranking/market";
+import { compareMarket } from "@/lib/ranking/market-comparison";
 import { rankMarket } from "@/lib/ranking/market-ranking";
 import type {
   StashAnswer,
@@ -19,13 +24,13 @@ import type {
   StashInputsReader,
 } from "@/lib/store/stash-contract";
 
-/** Ranks a stash type's items of the "Rank by" League by Change over the Window, with a rank chip per other selected League, reading the store only. */
+/** Ranks a stash type's items of the "Rank by" League by Change over the Window, with a rank chip per other selected League and the given row compared across them, reading the store only. */
 export async function readStash(args: {
   reader: StashInputsReader;
   query: StashQuery;
   item: StashItemId | undefined;
 }): Promise<StashAnswer> {
-  const { reader, query } = args;
+  const { reader, query, item } = args;
   const base = BASE_CURRENCY_ITEMS[query.base];
   const leagues = await readLeagues<StashMarket>({
     leagues: query.leagues,
@@ -40,7 +45,7 @@ export async function readStash(args: {
         base,
       ),
   });
-  const answer = rankMarket<StashMarket>({
+  const reading: MarketReading<StashMarket> = {
     type: query.type,
     base: query.base,
     upTo: query.upTo,
@@ -48,12 +53,23 @@ export async function readStash(args: {
     measure: {
       floor: query.listingFloor,
       row: ({ average }) => ({ listings: averageListings(average) }),
+      facts: ({ standing }) => ({ standing }),
     },
     leagues,
-  });
-  return answer.kind === "ranked"
-    ? { ...answer, overview: { kind: "closed" } }
-    : answer;
+  };
+  const answer = rankMarket<StashMarket>(reading);
+  if (answer.kind !== "ranked") return answer;
+  const isRow = [...answer.risers, ...answer.fallers].some(
+    (row) => row.item.itemId === item,
+  );
+  const comparison =
+    item !== undefined && isRow
+      ? compareMarket<StashMarket>({ reading, item })
+      : undefined;
+  return {
+    ...answer,
+    overview: comparison?.kind === "compared" ? comparison : { kind: "closed" },
+  };
 }
 
 function stashRead(inputs: StashInputs, base: ItemId): MarketRead<StashMarket> {

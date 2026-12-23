@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
-import { averageListings, leagueDay } from "@/lib/economy/types";
+import {
+  averageListings,
+  leagueDay,
+  type StashItemId,
+} from "@/lib/economy/types";
 import { readStash } from "@/lib/ranking/stash-ranking";
 import {
   indexStateLeague,
@@ -38,47 +42,71 @@ type ServedStashItem = StashItem & {
   listings: readonly number[];
 };
 
-/** `realm` with one current League, `league`, whose stash `type` lists exactly `items`. */
-function stashLeagueScenario({
-  realm,
-  league,
-  type,
-  exchange,
-  items,
-}: {
-  realm: Realm;
+type ServedStashLeague = {
   league: string;
-  type: string;
   exchange: Parameters<typeof leagueEconomy>[2];
   items: readonly (StashItem & { history: readonly StashHistoryEntry[] })[];
+};
+
+/** `realm` with one current League per entry of `leagues`, each one's stash `type` listing exactly its `items`. */
+function stashLeaguesScenario({
+  realm,
+  type,
+  leagues,
+}: {
+  realm: Realm;
+  type: string;
+  leagues: readonly ServedStashLeague[];
 }): PoeNinjaScenario {
-  const served = items.map(({ history, ...item }) => ({ item, history }));
   return {
     [realm]: {
       indexState: {
-        economyLeagues: [indexStateLeague(realm, league)],
+        economyLeagues: leagues.map(({ league }) =>
+          indexStateLeague(realm, league),
+        ),
         oldEconomyLeagues: [],
         buildLeagues: [],
       },
-      economies: {
-        [league]: leagueEconomy(realm, REALM_TYPES[realm], exchange),
-      },
-      stash: {
-        [league]: {
-          ...leagueStashEconomy(realm, STASH_TYPES[realm]),
-          [type]: {
-            overview: stashOverview(
-              realm,
-              served.map(({ item }) => item),
-            ),
-            histories: Object.fromEntries(
-              served.map(({ item, history }) => [String(item.id), history]),
-            ),
-          },
-        },
-      },
+      economies: Object.fromEntries(
+        leagues.map(({ league, exchange }) => [
+          league,
+          leagueEconomy(realm, REALM_TYPES[realm], exchange),
+        ]),
+      ),
+      stash: Object.fromEntries(
+        leagues.map(({ league, items }) => {
+          const served = items.map(({ history, ...item }) => ({
+            item,
+            history,
+          }));
+          return [
+            league,
+            {
+              ...leagueStashEconomy(realm, STASH_TYPES[realm]),
+              [type]: {
+                overview: stashOverview(
+                  realm,
+                  served.map(({ item }) => item),
+                ),
+                histories: Object.fromEntries(
+                  served.map(({ item, history }) => [String(item.id), history]),
+                ),
+              },
+            },
+          ];
+        }),
+      ),
     },
   };
+}
+
+/** `realm` with one current League, `league`, whose stash `type` lists exactly `items`. */
+function stashLeagueScenario({
+  realm,
+  type,
+  ...league
+}: { realm: Realm; type: string } & ServedStashLeague): PoeNinjaScenario {
+  return stashLeaguesScenario({ realm, type, leagues: [league] });
 }
 
 /** PoE 1 with one current League, Dawn, whose five League days (0 to 4) end on the fake clock's day. */
@@ -618,6 +646,186 @@ test("answers that none are synced, naming the type and the Rank by League, when
         kind: "ranked",
         risers: [],
         fallers: [],
+      });
+    },
+  );
+});
+
+test("compares a Stash item that is a row of the ranking across every selected League over the Window, with its series, Change and rank in each League", async () => {
+  const plainHeart = { id: 1001, name: "Kaom's Heart" };
+  const linkedHeart = {
+    id: 1002,
+    name: "Kaom's Heart",
+    links: 6,
+    image: "/gen/image/kaoms-heart.png",
+  };
+  const starforge = { id: 1003, name: "Starforge" };
+  const scenario = stashLeaguesScenario({
+    realm,
+    type,
+    leagues: [
+      {
+        league: "Dawn",
+        exchange: {
+          firstDay: "2026-12-01",
+          days: 5,
+          dailyRatesByItem: { divine: [100, 125, 200, 400, 50] },
+        },
+        items: [
+          {
+            ...plainHeart,
+            history: pricedStashHistory([100, 150, 220, 40, 5]),
+          },
+          {
+            ...linkedHeart,
+            history: pricedStashHistory([400, 750, 2000, 40000, 10]),
+          },
+          {
+            ...starforge,
+            history: pricedStashHistory([100, 250, 800, 400, 50]),
+          },
+        ],
+      },
+      {
+        league: "Dusk",
+        exchange: {
+          firstDay: "2026-11-29",
+          days: 7,
+          dailyRatesByItem: { divine: [50, 80, 100, 200, 200, 100, 100] },
+        },
+        items: [
+          {
+            ...plainHeart,
+            history: pricedStashHistory([50, 72, 80, 160, 160, 80, 80]),
+          },
+          {
+            ...linkedHeart,
+            history: pricedStashHistory([
+              400, 400, 200, 8000, 8000, 9000, 9000,
+            ]),
+          },
+          {
+            ...starforge,
+            history: pricedStashHistory([50, 160, 300, 600, 600, 300, 300]),
+          },
+        ],
+      },
+      {
+        league: "Ember",
+        exchange: {
+          firstDay: "2026-12-02",
+          days: 4,
+          dailyRatesByItem: { divine: [100, 100, 100, 100] },
+        },
+        items: [
+          { ...plainHeart, history: pricedStashHistory([100, 150, 200, 300]) },
+          { ...starforge, history: pricedStashHistory([100, 90, 80, 70]) },
+        ],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn", "Dusk", "Ember"] },
+    async ({ reader, leagues: [dawn, dusk, ember] }) => {
+      const rankedWith = async (item: StashItemId | undefined) => {
+        const answer = await readStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [dusk, ember] },
+            upTo: leagueDay(2),
+            fewListings: "shown",
+            listingFloor: averageListings(0),
+          },
+          item,
+        });
+        if (answer.kind !== "ranked")
+          throw new Error(`expected a ranking, got ${answer.kind}`);
+        return answer;
+      };
+      const picked = (await rankedWith(undefined)).risers.find(
+        ({ item }) => item.variant === "6 links",
+      );
+      if (picked === undefined)
+        throw new Error("expected the 6 links Kaom's Heart to be a riser");
+
+      const { overview } = await rankedWith(picked.item.itemId);
+
+      const ratePoint = (day: number, rate: number, index: number) => ({
+        kind: "rate",
+        day,
+        rate: expect.closeTo(rate),
+        index: expect.closeTo(index),
+      });
+      expect(overview).toEqual({
+        kind: "compared",
+        item: {
+          itemId: "1002",
+          name: "Kaom's Heart",
+          variant: "6 links",
+          image: "/gen/image/kaoms-heart.png",
+        },
+        leagues: [
+          {
+            kind: "traded",
+            league: "Dawn",
+            dayZero: "2026-12-01",
+            start: { kind: "day-zero" },
+            reach: { kind: "full" },
+            series: [
+              ratePoint(0, 4, 100),
+              ratePoint(1, 6, 150),
+              ratePoint(2, 10, 250),
+            ],
+            facts: expect.objectContaining({
+              first: { day: 0, rate: expect.closeTo(4) },
+              last: { day: 2, rate: expect.closeTo(10) },
+              change: expect.closeTo(1.5),
+              standing: expect.objectContaining({
+                kind: "ranked",
+                table: "risers",
+                rank: 2,
+              }),
+            }),
+          },
+          {
+            kind: "traded",
+            league: "Dusk",
+            dayZero: "2026-11-29",
+            start: { kind: "day-zero" },
+            reach: { kind: "full" },
+            series: [
+              ratePoint(0, 8, 100),
+              ratePoint(1, 5, 62.5),
+              ratePoint(2, 2, 25),
+            ],
+            facts: expect.objectContaining({
+              first: { day: 0, rate: expect.closeTo(8) },
+              last: { day: 2, rate: expect.closeTo(2) },
+              change: expect.closeTo(-0.75),
+              standing: expect.objectContaining({
+                kind: "ranked",
+                table: "fallers",
+                rank: 1,
+              }),
+            }),
+          },
+          {
+            kind: "not-traded",
+            league: "Ember",
+            dayZero: "2026-12-02",
+            reach: { kind: "full" },
+          },
+        ],
+        verdict: {
+          kind: "agreement",
+          direction: "rose",
+          agreeing: 1,
+          of: 3,
+        },
       });
     },
   );

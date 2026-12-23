@@ -24,6 +24,10 @@ export async function readExchange({
     measure: {
       floor: query.volumeFloor,
       row: ({ average }) => ({ volume: volume(average) }),
+      facts: ({ average, standing }) => ({
+        standing,
+        volume: volume(average),
+      }),
     },
     leagues: await readLeagues<ExchangeMarket>({
       leagues: query.leagues,

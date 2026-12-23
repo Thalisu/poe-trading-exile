@@ -96,6 +96,12 @@ function seriesFromDayZero<M extends Market>(
   });
 }
 
+export function averageAmount<M extends Market>(
+  points: MarketHistory<M>["points"],
+): number {
+  return points.reduce((sum, point) => sum + point.amount, 0) / points.length;
+}
+
 export function unrankedRow<M extends Market>(
   dayZero: IsoDay,
   { item, points }: MarketHistory<M>,
@@ -106,8 +112,7 @@ export function unrankedRow<M extends Market>(
   if (first === undefined || last === undefined)
     throw new RangeError(`Item ${item.itemId} has no points`);
   const firstDay = leagueDayOf(dayZero, first.day);
-  const average =
-    points.reduce((sum, point) => sum + point.amount, 0) / points.length;
+  const average = averageAmount<M>(points);
   return {
     ...measure.row({ average }),
     item,
