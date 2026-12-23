@@ -8,8 +8,8 @@ import type {
   LeagueName,
   LeagueRef,
   Realm,
-  StashItem,
   StashItemId,
+  StashOverview,
   StashPoint,
 } from "@/lib/economy/types";
 import {
@@ -100,7 +100,7 @@ export type PoeNinjaClient = {
     league: LeagueRef;
     type: StashType;
     etag: Etag | null;
-  }): Promise<Conditional<readonly StashItem[]>>;
+  }): Promise<Conditional<StashOverview>>;
   stashHistory(args: {
     league: LeagueRef;
     type: StashType;
@@ -256,7 +256,11 @@ export function createPoeNinjaClient(deps: {
       );
       url.searchParams.set("league", league.name);
       url.searchParams.set("type", type);
-      return read(url, () => stashOverviewSchema, etag);
+      return read(
+        url,
+        () => stashOverviewSchema({ realm: league.realm }),
+        etag,
+      );
     },
     stashHistory({ league, type, itemId, lastDay, etag }) {
       const url = new URL(

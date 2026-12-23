@@ -1,14 +1,17 @@
 import { z } from "zod";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import type {
   IsoDay,
   ListingCount,
   Rate,
+  Realm,
   StashItem,
   StashItemId,
+  StashOverview,
   StashPoint,
   StashVariant,
 } from "@/lib/economy/types";
-import { imagePathSchema } from "@/lib/poe-ninja/schemas";
+import { imagePathSchema, itemIdSchema } from "@/lib/poe-ninja/schemas";
 
 const CDN_ORIGIN = "https://web.poecdn.com";
 
@@ -91,9 +94,44 @@ function toStashItems(lines: readonly Line[]): readonly StashItem[] {
   }));
 }
 
-export const stashOverviewSchema = z
-  .object({ lines: z.array(lineSchema) })
-  .transform(({ lines }) => toStashItems(lines));
+export function stashOverviewSchema({
+  realm,
+}: {
+  realm: Realm;
+}): z.ZodType<StashOverview> {
+  const lines = z.array(lineSchema);
+  switch (realm) {
+    case "poe1":
+      return z.object({ lines }).transform(({ lines }): StashOverview => ({
+        pricedIn: BASE_CURRENCY_ITEMS.chaos,
+        items: toStashItems(lines),
+      }));
+    case "poe2":
+      return z
+        .object({
+          core: z.object({ primary: itemIdSchema }).optional(),
+          lines,
+        })
+        .transform(({ core, lines }, ctx): StashOverview => {
+          if (core === undefined && lines.length > 0) {
+            ctx.addIssue({
+              code: "custom",
+              path: ["core"],
+              message: "missing, so the lines' currency is unknown",
+            });
+            return z.NEVER;
+          }
+          return {
+            pricedIn: core?.primary ?? null,
+            items: toStashItems(lines),
+          };
+        });
+    default: {
+      const _exhaustive: never = realm;
+      return _exhaustive;
+    }
+  }
+}
 
 function daysBefore(day: IsoDay, days: number): IsoDay {
   return new Date(Date.parse(day) - days * DAY_MS)

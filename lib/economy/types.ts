@@ -68,6 +68,12 @@ export type StashItem = {
   readonly image: ImagePath | null;
 };
 
+export type StashOverview = {
+  /** The currency the type's latest prices are in; null when poe.ninja names none, which it does only for a type it lists nothing for. */
+  readonly pricedIn: ItemId | null;
+  readonly items: readonly StashItem[];
+};
+
 export type HistoryPoint = {
   readonly day: IsoDay;
   readonly rate: Rate;

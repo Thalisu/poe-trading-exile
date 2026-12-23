@@ -7,7 +7,6 @@ import {
   indexStateSchema,
   overviewSchema,
 } from "@/lib/poe-ninja/schemas";
-import { stashOverviewSchema } from "@/lib/poe-ninja/stash-schemas";
 import {
   indexStateLeague,
   leagueEconomy,
@@ -473,7 +472,105 @@ test.each([
       etag: null,
     });
 
-    expect(answer).toEqual({ kind: "fresh", value: listed, etag: null });
+    expect(answer).toEqual({
+      kind: "fresh",
+      value: expect.objectContaining({ items: listed }),
+      etag: null,
+    });
+  },
+);
+
+test.each([
+  {
+    served: "a PoE 1 type answers chaos",
+    realm: "poe1",
+    type: "UniqueWeapon",
+    overview: stashOverview("poe1", [{ id: 23105, name: "Animosity" }]),
+    outcome: {
+      kind: "fresh",
+      value: {
+        pricedIn: "chaos",
+        items: [{ itemId: "23105", name: "Animosity" }],
+      },
+    },
+  },
+  {
+    served: "a PoE 2 type priced in divine answers divine",
+    realm: "poe2",
+    type: "UniqueWeapons",
+    overview: stashOverview("poe2", [{ id: 512, name: "Belmund's Bane" }], {
+      poe2PricedIn: "divine",
+    }),
+    outcome: {
+      kind: "fresh",
+      value: {
+        pricedIn: "divine",
+        items: [{ itemId: "512", name: "Belmund's Bane" }],
+      },
+    },
+  },
+  {
+    served: "a PoE 2 type priced in exalted answers exalted",
+    realm: "poe2",
+    type: "UniqueWeapons",
+    overview: stashOverview("poe2", [{ id: 512, name: "Belmund's Bane" }], {
+      poe2PricedIn: "exalted",
+    }),
+    outcome: {
+      kind: "fresh",
+      value: {
+        pricedIn: "exalted",
+        items: [{ itemId: "512", name: "Belmund's Bane" }],
+      },
+    },
+  },
+  {
+    served: "a PoE 2 type with no items and no currency answers neither",
+    realm: "poe2",
+    type: "UniqueWeapons",
+    overview: stashOverview("poe2", [], { poe2PricedIn: null }),
+    outcome: { kind: "fresh", value: { pricedIn: null, items: [] } },
+  },
+  {
+    served: "a PoE 2 type with items but no currency is rejected",
+    realm: "poe2",
+    type: "UniqueWeapons",
+    overview: stashOverview("poe2", [{ id: 512, name: "Belmund's Bane" }], {
+      poe2PricedIn: null,
+    }),
+    outcome: {
+      name: "PoeNinjaError",
+      failure: {
+        kind: "schema",
+        url: "https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=Covens&type=UniqueWeapons",
+      },
+    },
+  },
+] as const)(
+  "a stash type's overview answers the currency its items are priced in now: $served",
+  async ({ realm, type, overview, outcome }) => {
+    const indexState: IndexState = {
+      economyLeagues: [indexStateLeague(realm, "Covens")],
+      oldEconomyLeagues: [],
+      buildLeagues: [],
+    };
+    const [{ name }] = indexStateSchema.parse(indexState).economyLeagues;
+    const scenario: PoeNinjaScenario = {
+      [realm]: {
+        indexState,
+        economies: {},
+        stash: { Covens: { [type]: { overview } } },
+      },
+    };
+    const clock = fakeClock();
+    const poeNinja = fakePoeNinjaFetch({ scenario, clock });
+    const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+
+    const settled = await client
+      .stashOverview({ league: { realm, name }, type, etag: null })
+      .catch((error: unknown) => error);
+
+    expect(settled).toMatchObject(outcome);
   },
 );
 
@@ -518,7 +615,6 @@ test.each([
     const overview = stashOverview(realm, [
       { id: 129648, name: "The Golden Charlatan" },
     ]);
-    const [{ itemId }] = stashOverviewSchema.parse(overview);
     const scenario: PoeNinjaScenario = {
       [realm]: {
         indexState,
@@ -546,6 +642,14 @@ test.each([
       stashHistoryHeaders: headers,
     });
     const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+    const listing = await client.stashOverview({
+      league: { realm, name },
+      type,
+      etag: null,
+    });
+    if (listing.kind !== "fresh")
+      throw new Error("the stash overview was not answered fresh");
+    const [{ itemId }] = listing.value.items;
 
     const answer = await client.stashHistory({
       league: { realm, name },
@@ -599,7 +703,11 @@ test("a stash type poe.ninja answers as unknown is rejected with a PoeNinjaError
       (error: unknown) => error,
     );
 
-  expect(known).toEqual({ kind: "fresh", value: [], etag: null });
+  expect(known).toEqual({
+    kind: "fresh",
+    value: expect.objectContaining({ items: [] }),
+    etag: null,
+  });
   const unknownTypeUrl =
     "https://poe.ninja/poe1/api/economy/stash/current/item/overview?league=Covens&type=BaseType";
   expect(failure).toBeInstanceOf(PoeNinjaError);

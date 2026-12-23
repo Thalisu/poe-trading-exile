@@ -95,9 +95,9 @@ export type Poe2StashLine = StashLineIdentity & {
   listingCount: number;
 };
 
-/** PoE 1's stash overview carries no `core`, PoE 2's does. */
+/** PoE 1's stash overview carries no `core`; PoE 2's does, though it may leave it out of a type it lists nothing for. */
 export type StashOverview =
-  { lines: Poe1StashLine[] } | { core: ExchangeCore; lines: Poe2StashLine[] };
+  { lines: Poe1StashLine[] } | { core?: ExchangeCore; lines: Poe2StashLine[] };
 
 /** One day poe.ninja priced a stash item; a day nobody listed it has no entry. */
 export type StashHistoryEntry = {
@@ -185,15 +185,30 @@ function exchangeCore(realm: Realm): ExchangeCore {
       };
 }
 
+/** The `core` of a PoE 2 stash type priced in Exalted Orbs, as a Hardcore League's can be while its exchange is in Divine Orbs. */
+const exaltedStashCore: ExchangeCore = {
+  items: coreItemsByRealm.poe2,
+  rates: { divine: 0.002439, chaos: 0.07927 },
+  primary: "exalted",
+  secondary: "chaos",
+};
+
 /** An item to list in a stash overview; `image` is its path on the PoE CDN, left out for an item served with no icon. */
 export type StashItem = Omit<StashLineIdentity, "icon" | "detailsId"> & {
   image?: string;
 };
 
-/** A stash type's overview as poe.ninja serves it for `realm`: one line per item, in the order given. */
+/**
+ * A stash type's overview as poe.ninja serves it for `realm`: one line per item, in the order given.
+ * `poe2PricedIn` is the currency a PoE 2 overview's `core` names as its prices' (default "divine"), or null to
+ * serve no `core`; PoE 1's overview names none either way.
+ */
 export function stashOverview(
   realm: Realm,
   items: readonly StashItem[],
+  {
+    poe2PricedIn = "divine",
+  }: { poe2PricedIn?: "divine" | "exalted" | null } = {},
 ): StashOverview {
   const lines = items.map(({ image, ...item }, index) => ({
     ...item,
@@ -221,7 +236,14 @@ export function stashOverview(
         })),
       }
     : {
-        core: exchangeCore(realm),
+        ...(poe2PricedIn === null
+          ? {}
+          : {
+              core:
+                poe2PricedIn === "exalted"
+                  ? exaltedStashCore
+                  : exchangeCore(realm),
+            }),
         lines: lines.map((line, index) => ({
           ...line,
           itemId: [line.name, line.baseType].filter(Boolean).join(" "),
