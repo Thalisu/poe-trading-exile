@@ -15,6 +15,7 @@ import {
   switchingStashHistory,
   type PoeNinjaScenario,
   type Realm,
+  type RealmScenario,
   type StashHistoryEntry,
   type StashTypeEconomy,
 } from "@/test/factories/poe-ninja";
@@ -28,6 +29,7 @@ import {
   etagFor,
   fakePoeNinjaFetch,
   type FakePoeNinja,
+  type Interruption,
   type ServedRequest,
 } from "@/test/mocks/poe-ninja";
 import {
@@ -63,13 +65,21 @@ async function runExchangeSync({ realm, fetch, clock }: RunArgs) {
   }
 }
 
-async function runStashSync({ realm, fetch, clock }: RunArgs) {
+async function runStashSyncOver({
+  realms,
+  fetch,
+  clock,
+}: Omit<RunArgs, "realm"> & { realms: readonly Realm[] }) {
   const store = connectStashStore({ databaseUrl: localSupabaseDatabaseUrl });
   try {
-    await syncStash({ realms: [realm], fetch, clock, store });
+    await syncStash({ realms, fetch, clock, store });
   } finally {
     await store.close();
   }
+}
+
+async function runStashSync({ realm, fetch, clock }: RunArgs) {
+  await runStashSyncOver({ realms: [realm], fetch, clock });
 }
 
 /** One run over `realm` at `at`: the Exchange sync, then the Stash sync. Gives back every request poe.ninja received. */
@@ -78,14 +88,21 @@ async function syncExchangeThenStash({
   scenario,
   at,
   etags,
+  interruptions,
 }: {
   realm: Realm;
   scenario: PoeNinjaScenario;
   at: string;
   etags?: boolean;
+  interruptions?: readonly Interruption[];
 }): Promise<readonly ServedRequest[]> {
   const clock = fakeClock(Date.parse(at));
-  const { fetch, requests } = fakePoeNinjaFetch({ scenario, clock, etags });
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    etags,
+    interruptions,
+  });
   await runExchangeSync({ realm, fetch, clock });
   await runStashSync({ realm, fetch, clock });
   return requests;
@@ -741,3 +758,89 @@ test("a second Stash pass over a League stores each day of an item once, with th
     { ...item, day: "2026-12-07", rate: 9.5, listings: 37 },
   ]);
 });
+
+test("a League that has never finished a Stash pass gets its pass before a League that has finished one starts another, and current Leagues get theirs before ended ones", async () => {
+  const served = (
+    realm: Realm,
+    { current, ended = [] }: { current: string[]; ended?: string[] },
+  ): RealmScenario => {
+    const leagues = [...current, ...ended];
+    return {
+      indexState: {
+        economyLeagues: current.map((name) => indexStateLeague(realm, name)),
+        oldEconomyLeagues: ended.map((name) => indexStateLeague(realm, name)),
+        buildLeagues: [],
+      },
+      economies: Object.fromEntries(
+        leagues.map((name) => [
+          name,
+          leagueEconomy(realm, REALM_TYPES[realm], {
+            firstDay: "2026-11-28",
+            days: 8,
+          }),
+        ]),
+      ),
+      stash: Object.fromEntries(
+        leagues.map((name) => [
+          name,
+          leagueStashEconomy(realm, STASH_TYPES[realm]),
+        ]),
+      ),
+    };
+  };
+
+  await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: { poe1: served("poe1", { current: ["Keepers"] }) },
+    at: "2026-12-01T12:00:00Z",
+  });
+  await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: { poe1: served("poe1", { current: ["Covens", "Keepers"] }) },
+    at: "2026-12-02T12:00:00Z",
+  });
+  const poe2 = served("poe2", { current: ["Runes of Aldur"] });
+  await expect(
+    syncExchangeThenStash({
+      realm: "poe2",
+      scenario: { poe2 },
+      at: "2026-12-02T18:00:00Z",
+      interruptions: [
+        cutStashHistoryRequest({
+          league: "Runes of Aldur",
+          type: STASH_TYPES.poe2[0],
+          itemId: "1001",
+        }),
+      ],
+    }),
+  ).rejects.toThrow(PoeNinjaError);
+
+  const clock = fakeClock(Date.parse("2026-12-05T12:00:00Z"));
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario: {
+      poe1: served("poe1", {
+        current: ["Covens", "Keepers", "Settlers"],
+        ended: ["Affliction"],
+      }),
+      poe2,
+    },
+    clock,
+  });
+  await runExchangeSync({ realm: "poe1", fetch, clock });
+  await runExchangeSync({ realm: "poe2", fetch, clock });
+  const requestsBeforeStash = requests.length;
+  await runStashSyncOver({ realms: ["poe1", "poe2"], fetch, clock });
+
+  const leaguesByFirstRequest = new Set(
+    requests
+      .slice(requestsBeforeStash)
+      .map(({ url }) => new URL(url).searchParams.get("league")),
+  );
+  expect([...leaguesByFirstRequest]).toEqual([
+    "Runes of Aldur",
+    "Settlers",
+    "Keepers",
+    "Covens",
+    "Affliction",
+  ]);
+}, 60_000);
