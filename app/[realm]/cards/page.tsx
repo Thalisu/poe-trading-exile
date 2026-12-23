@@ -4,6 +4,8 @@ import {
   realmPageParams,
   type RealmPageRef,
 } from "@/lib/site/realm-pages";
+import "../../_ranking/ranking-screen.css";
+import "../../page.css";
 
 export async function generateStaticParams(): Promise<
   Pick<RealmPageRef, "realm">[]
@@ -21,8 +23,13 @@ export default async function Page(props: {
   if (!ref) notFound();
 
   return (
-    <main>
-      <h1>Cards</h1>
-    </main>
+    <div className="shell">
+      <main className="screen">
+        <div className="empty">
+          <h1 className="empty-title">Cards</h1>
+          <p className="empty-note">This page is a work in progress.</p>
+        </div>
+      </main>
+    </div>
   );
 }
