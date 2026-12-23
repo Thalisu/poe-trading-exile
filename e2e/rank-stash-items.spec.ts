@@ -666,3 +666,66 @@ test('a Stash item first listed on day 2 is tagged "from day 2" and its Change c
     "the line starts at day 2, never drawn flat from Day 0",
   ).toBeCloseTo(2 / 3, 1);
 });
+
+test('a League on its first Stash pass reads the pass\'s own "2/3 items synced" on its "Rank by" tab and in the Leagues picker, though its Exchange items are all synced, and ranks the settled items under a note that it is still syncing', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  // The Exchange items are done and of another total, so a count of them would not read "2/3".
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 4,
+      synced: 4,
+      start: known(dayZero),
+      histories: Array.from({ length: 4 }, () => daily([1, 1, 1, 1])),
+      dataChangedAt: new Date(),
+    }),
+  );
+  await startStashPass({
+    seed: league,
+    itemIds: ["stash-riser", "stash-faller", "stash-unsettled"],
+  });
+  await settleStashItems({
+    seed: league,
+    histories: {
+      "stash-riser": daily([1, 1, 1, 2]),
+      "stash-faller": daily([1, 1, 1, 0.5]),
+    },
+  });
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  await expect(
+    ranking.rankByTabSync(league.name),
+    "the tab counts the Stash items the pass has settled",
+  ).toHaveText("2/3 items synced");
+  const picker = await ranking.openLeagues();
+  await expect(
+    picker.getByRole("checkbox", { name: league.name, exact: true }),
+    "the Leagues picker counts the Stash items the pass has settled",
+  ).toHaveAccessibleDescription("2/3 items synced");
+  await page.keyboard.press("Escape");
+
+  await stash.expectSelection({
+    base: "Divine",
+    type: "Unique Weapon",
+    upToDay: 3,
+    fewListingsShown: false,
+    rankBy: league.name,
+    leagues: [league.name],
+    itemsMatching: "stash-",
+    risers: [{ item: "stash-riser", change: "+100%" }],
+    fallers: [{ item: "stash-faller", change: "-50%" }],
+  });
+  const incomplete = ranking.stillSyncingNote(league.name);
+  await expect(
+    incomplete,
+    "the trader is told the ranking is partial",
+  ).toBeVisible();
+  await ranking.layout.expectAboveTables(incomplete);
+});

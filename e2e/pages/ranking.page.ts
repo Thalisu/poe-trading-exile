@@ -239,6 +239,15 @@ export class RankingPage {
     return this.rankByTab(league).locator(".tab-sync");
   }
 
+  /** The note above the tables saying they rank only what `league` has synced so far. */
+  stillSyncingNote(league: string): Locator {
+    return this.page
+      .getByText(`Ranking incomplete: ${league} is still syncing.`, {
+        exact: true,
+      })
+      .filter({ visible: true });
+  }
+
   /** The column holding the Risers and Fallers tables, the tab panel of the active "Rank by" tab. */
   tablesColumn(): Locator {
     return this.page.getByRole("tabpanel");

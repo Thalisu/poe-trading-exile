@@ -91,11 +91,7 @@ test("a League still filling shows its items synced on its tab and in the League
     histories: oneRiserOneFaller,
   });
   await withSoleLeagues([fillingSeed], "filling", async ([filling]) => {
-    const incomplete = page
-      .getByText(`Ranking incomplete: ${filling.name} is still syncing.`, {
-        exact: true,
-      })
-      .filter({ visible: true });
+    const incomplete = ranking.stillSyncingNote(filling.name);
 
     await ranking.goto();
 
