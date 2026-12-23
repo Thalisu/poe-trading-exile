@@ -22,6 +22,13 @@ export type AddressParams = Readonly<
 
 const DEFAULT_UP_TO: LeagueDay = leagueDay(3);
 
+const FLOOR_KEYS = {
+  exchange: "lowVolume",
+  stash: "fewListings",
+} as const;
+
+type FloorKey = (typeof FLOOR_KEYS)[keyof typeof FLOOR_KEYS];
+
 const firstOf = (value: unknown): unknown =>
   Array.isArray(value) ? value[0] : value;
 
@@ -72,10 +79,7 @@ function selectionSearch({
   names: readonly string[];
   rankBy: string | undefined;
   upTo: LeagueDay;
-  filter: readonly [
-    key: "lowVolume" | "fewListings",
-    value: "hidden" | "shown",
-  ];
+  filter: readonly [key: FloorKey, value: "hidden" | "shown"];
   item: string | undefined;
 }): URLSearchParams {
   const search = new URLSearchParams({ base, type });
@@ -149,7 +153,7 @@ export function selectionHref({
     names,
     rankBy,
     upTo,
-    filter: ["lowVolume", lowVolume],
+    filter: [FLOOR_KEYS.exchange, lowVolume],
     item,
   });
   return `${realmPagePath({ realm, page: "exchange" })}?${search}`;
@@ -205,7 +209,7 @@ export function stashHref({
     names,
     rankBy,
     upTo,
-    filter: ["fewListings", fewListings],
+    filter: [FLOOR_KEYS.stash, fewListings],
     item,
   });
   return `${realmPagePath({ realm, page: "stash" })}?${search}`;
@@ -214,21 +218,23 @@ export function stashHref({
 /** The parts of an address a Realm switch carries over, as readAddress parsed them; everything else reads as the other Realm's default. */
 export type CarriedAddress = Pick<
   ReturnType<typeof readAddress>,
-  "base" | "type" | "upTo" | "lowVolume"
->;
+  "base" | "type" | "upTo"
+> &
+  Partial<Pick<ReturnType<typeof readAddress>, FloorKey>>;
 
 const CARRIED_FROM: {
   readonly [P in RealmPage]: readonly (keyof CarriedAddress)[];
 } = {
-  exchange: ["base", "upTo", "lowVolume", "type"],
-  stash: ["base", "upTo", "lowVolume", "type"],
+  exchange: ["base", "upTo", FLOOR_KEYS.exchange, "type"],
+  stash: ["base", "upTo", FLOOR_KEYS.stash, "type"],
   cards: ["base"],
 };
 
 /**
  * The address of the Realm switch from one page to Realm `to`: the same page there (its Exchange page when `to` lacks it),
- * carrying only what the page pressed from selects by: the Base currency, the asked type, the asked "Up to day" and the
- * low-volume setting from Exchange and Stash, the Base currency alone from Cards, whatever other keys its address holds.
+ * carrying only what the page pressed from selects by: the Base currency, the asked type, the asked "Up to day" and its
+ * own floor setting (low-volume from Exchange, few listings from Stash), the Base currency alone from Cards, whatever other
+ * keys its address holds.
  * Never a realm parameter. Leagues, "Rank by" and the open item are omitted so they read as `to`'s defaults; the
  * destination's reader resolves the type and bounds "Up to day".
  */
