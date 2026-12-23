@@ -58,7 +58,7 @@ export class RankingPage {
     this.layout = new RankingLayout(this);
     this.noLeagueSynced = page
       .getByText(
-        "No leagues synced yet. The first sync starts within 4 hours.",
+        "No leagues synced yet. The first sync starts within 8 hours.",
         {
           exact: true,
         },
