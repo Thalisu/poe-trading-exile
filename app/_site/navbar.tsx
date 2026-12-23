@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useOptimistic, type TransitionStartFunction } from "react";
 import { realmSchema, type Realm } from "@/lib/economy/types";
 import {
   pageAtPath,
@@ -26,23 +26,38 @@ function realmAtPath(pathname: string): Realm {
   return realmSchema.catch("poe1").parse(pathname.split("/")[1]);
 }
 
-/** The wordmark, the Realm's pages and the Realm switch, across the top of every page. */
-export function Navbar() {
+/** The wordmark, the Realm's pages and the Realm switch, across the top of every page; a Realm switch navigates inside `startSwitch`. */
+export function Navbar(props: { startSwitch: TransitionStartFunction }) {
   // The path of an address under no known Realm is only read at request time, so the bar alone is prerendered there.
   return (
     <header className="navbar">
       <Suspense>
-        <NavbarContent />
+        <NavbarContent startSwitch={props.startSwitch} />
       </Suspense>
     </header>
   );
 }
 
-function NavbarContent() {
+function NavbarContent({
+  startSwitch,
+}: {
+  startSwitch: TransitionStartFunction;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const realm = realmAtPath(pathname);
   const current = pageAtPath({ pathname })?.page;
+
+  const [shownRealm, showRealm] = useOptimistic(realm);
+
+  const switchRealm = (next: Realm) =>
+    startSwitch(() => {
+      showRealm(next);
+      router.push(
+        realmPagePath(samePageIn({ realm: next, page: current ?? "exchange" })),
+        { scroll: false },
+      );
+    });
 
   return (
     <div className="navbar-row">
@@ -75,17 +90,8 @@ function NavbarContent() {
           value,
           label: REALM_LABELS[value],
         }))}
-        value={realm}
-        onChange={(next) =>
-          router.push(
-            realmPagePath(
-              samePageIn({ realm: next, page: current ?? "exchange" }),
-            ),
-            {
-              scroll: false,
-            },
-          )
-        }
+        value={shownRealm}
+        onChange={switchRealm}
       />
     </div>
   );

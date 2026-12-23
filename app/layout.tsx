@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import { Navbar } from "./_site/navbar";
+import { SiteFrame } from "./_site/site-frame";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,8 +13,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <Navbar />
-        {children}
+        <SiteFrame>{children}</SiteFrame>
       </body>
     </html>
   );

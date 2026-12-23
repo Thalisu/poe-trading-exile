@@ -1,0 +1,5 @@
+/* While the other Realm's page loads, the one on screen stays readable but reads as stale. */
+.site-page[aria-busy="true"] {
+  opacity: 0.55;
+  transition: opacity 240ms var(--ease-out) 120ms;
+}
