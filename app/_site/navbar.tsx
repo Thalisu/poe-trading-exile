@@ -11,6 +11,7 @@ import {
 } from "@/lib/ranking/address";
 import {
   navbarLinks,
+  notFoundAt,
   pageAtPath,
   realmPagePath,
   samePageIn,
@@ -26,9 +27,9 @@ const PAGE_LABELS: { readonly [P in RealmPage]: string } = {
   cards: "Cards",
 };
 
-/** The Realm a path is under; an address under no Realm (a not-found one) reads as PoE 1. */
+/** The Realm of the page a path opens, or the one its not-found page stands on: PoE 1 for "/poe2/unknown". */
 function realmAtPath(pathname: string): Realm {
-  return realmSchema.catch("poe1").parse(pathname.split("/")[1]);
+  return (pageAtPath({ pathname }) ?? notFoundAt({ pathname })).realm;
 }
 
 type StartSwitch = { readonly startSwitch: TransitionStartFunction };
