@@ -107,12 +107,9 @@ export function RankingTable(props: {
                         from day {row.start.first}
                       </span>
                     ) : null}
-                    {market === "exchange" && row.mark.kind === "low" ? (
-                      <span
-                        className="tag tag-low"
-                        title="Traded under the volume floor over the Window"
-                      >
-                        low volume
+                    {row.mark.kind === "low" ? (
+                      <span className="tag tag-low" title={copy.lowHint}>
+                        {copy.low}
                       </span>
                     ) : null}
                   </span>
