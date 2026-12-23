@@ -8,7 +8,7 @@ import { systemClock } from "@/lib/clock";
 import { siteReader } from "@/lib/store/site-reader";
 import { readSyncStatus } from "@/lib/sync-status/sync-status";
 import { ControlsBar } from "./controls-bar";
-import type { Compared } from "./overview-panel";
+import type { AnyComparison } from "./market";
 import { RankingFrame } from "./ranking-frame";
 import { RankingWorkspace } from "./ranking-workspace";
 
@@ -63,7 +63,7 @@ async function compareOpenItem(args: {
   answer: RankingAnswer;
   item: ItemId | undefined;
   read: (item: ItemId) => Promise<ComparisonAnswer>;
-}): Promise<Compared | null> {
+}): Promise<AnyComparison | null> {
   const { answer, item, read } = args;
   if (item === undefined || answer.kind !== "ranked") return null;
   const visible = [...answer.risers, ...answer.fallers].some(

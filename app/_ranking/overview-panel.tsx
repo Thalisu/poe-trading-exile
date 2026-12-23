@@ -1,12 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type {
-  ComparisonAnswer,
-  LeagueComparison,
-  Verdict,
-} from "@/lib/ranking/contract";
+import type { Verdict } from "@/lib/ranking/contract";
 import {
   BASE_LABELS,
   baseUnsyncedNote,
@@ -15,12 +11,19 @@ import {
   formatAmount,
 } from "./format";
 import { ItemIcon } from "./item-icon";
+import {
+  MARKET_COPY,
+  type AnyComparison,
+  type AnyLeagueComparison,
+  type PageSelection,
+} from "./market";
 import { OverlayChart, type ChartScale } from "./overlay-chart";
+import { VariantTag } from "./variant-tag";
 import "./segmented.css";
 import "./change.css";
 import "./overview-panel.css";
 
-export type Compared = Extract<ComparisonAnswer, { kind: "compared" }>;
+type Facts = Extract<AnyLeagueComparison, { kind: "traded" }>["facts"];
 
 /** "Rose in 3 of 4 leagues" when other Leagues are compared; "Only {league} selected" when there is nothing to compare with. */
 function verdictText(verdict: Verdict): string {
@@ -42,13 +45,15 @@ const SCALES: readonly {
 
 /** The comparison of one ranked item across every selected League: verdict, overlay chart with coverage lanes, and facts table. */
 export function OverviewPanel(props: {
-  comparison: Compared;
+  market: PageSelection["market"];
+  comparison: AnyComparison;
   upTo: number;
   base: BaseCurrency;
   busy: boolean;
   onClose: () => void;
 }) {
-  const { comparison, upTo, base, busy, onClose } = props;
+  const { market, comparison, upTo, base, busy, onClose } = props;
+  const scaleName = useId();
   const [scale, setScale] = useState<ChartScale>("index");
   const { item, verdict, leagues } = comparison;
   return (
@@ -61,7 +66,7 @@ export function OverviewPanel(props: {
         <div className="overview-heading">
           <ItemIcon name={item.name} image={item.image} />
           <h2 id="overview-title" className="overview-title">
-            {item.name}
+            {item.name} <VariantTag item={item} />
           </h2>
           <button
             type="button"
@@ -87,7 +92,7 @@ export function OverviewPanel(props: {
               <label key={option.value} className="segment">
                 <input
                   type="radio"
-                  name="overview-scale"
+                  name={scaleName}
                   value={option.value}
                   checked={scale === option.value}
                   onChange={() => setScale(option.value)}
@@ -98,8 +103,14 @@ export function OverviewPanel(props: {
           </fieldset>
         </div>
       </header>
-      <OverlayChart leagues={leagues} upTo={upTo} scale={scale} base={base} />
-      <FactsTable leagues={leagues} upTo={upTo} base={base} />
+      <OverlayChart
+        market={market}
+        leagues={leagues}
+        upTo={upTo}
+        scale={scale}
+        base={base}
+      />
+      <FactsTable market={market} leagues={leagues} upTo={upTo} base={base} />
     </aside>
   );
 }
@@ -112,23 +123,34 @@ const dayZeroFormat = new Intl.DateTimeFormat("en-US", {
 });
 
 function standingText(
-  standing: Extract<LeagueComparison, { kind: "traded" }>["facts"]["standing"],
+  standing: Facts["standing"],
+  underFloor: string,
 ): { text: string; hint: string } {
-  if (standing.kind === "under-floor")
-    return { text: "–", hint: "Under the volume floor" };
+  if (standing.kind === "under-floor") return { text: "–", hint: underFloor };
   return {
     text: `${standing.table === "risers" ? "▲" : "▼"}${standing.rank}`,
     hint: `Rank ${standing.rank} among the ${standing.table}`,
   };
 }
 
-/** One row per selected League: League, Day 0, first data day, first rate, rate on League day N, Change, rank and volume. */
+/** The League's average daily Volume or listing count; null for a listing count too thin to be given. */
+function amountOf(facts: Facts): number | null {
+  if ("volume" in facts) return facts.volume;
+  const { standing } = facts;
+  return standing.kind === "ranked" && standing.mark.kind === "normal"
+    ? standing.mark.listings
+    : null;
+}
+
+/** One row per selected League: League, Day 0, first data day, first rate, rate on League day N, Change, rank and what its market measures it by. */
 function FactsTable(props: {
-  leagues: readonly LeagueComparison[];
+  market: PageSelection["market"];
+  leagues: readonly AnyLeagueComparison[];
   upTo: number;
   base: BaseCurrency;
 }) {
-  const { leagues, upTo, base } = props;
+  const { market, leagues, upTo, base } = props;
+  const copy = MARKET_COPY[market];
   const unit = BASE_LABELS[base];
   return (
     <div className="facts-scroll">
@@ -160,12 +182,8 @@ function FactsTable(props: {
             <th scope="col" className="facts-num">
               Rank
             </th>
-            <th
-              scope="col"
-              className="facts-num"
-              title="Average daily volume over the Window"
-            >
-              Volume
+            <th scope="col" className="facts-num" title={copy.amountHint}>
+              {copy.amount}
             </th>
           </tr>
         </thead>
@@ -190,10 +208,15 @@ function FactsTable(props: {
                   </td>
                   {league.kind === "not-traded" ? (
                     <td className="facts-none" colSpan={6}>
-                      Not traded
+                      {copy.absent}
                     </td>
                   ) : (
-                    <TradedFacts facts={league.facts} upTo={upTo} unit={unit} />
+                    <TradedFacts
+                      market={market}
+                      facts={league.facts}
+                      upTo={upTo}
+                      unit={unit}
+                    />
                   )}
                 </>
               )}
@@ -206,12 +229,15 @@ function FactsTable(props: {
 }
 
 function TradedFacts(props: {
-  facts: Extract<LeagueComparison, { kind: "traded" }>["facts"];
+  market: PageSelection["market"];
+  facts: Facts;
   upTo: number;
   unit: string;
 }) {
-  const { facts, upTo, unit } = props;
-  const rank = standingText(facts.standing);
+  const { market, facts, upTo, unit } = props;
+  const { underFloor } = MARKET_COPY[market];
+  const rank = standingText(facts.standing, underFloor);
+  const amount = amountOf(facts);
   return (
     <>
       <td className="facts-num num">day {facts.first.day}</td>
@@ -238,7 +264,12 @@ function TradedFacts(props: {
       <td className="facts-num num" title={rank.hint}>
         {rank.text}
       </td>
-      <td className="facts-num num">{formatAmount(facts.volume)}</td>
+      <td
+        className="facts-num num"
+        title={amount === null ? underFloor : undefined}
+      >
+        {amount === null ? "–" : formatAmount(amount)}
+      </td>
     </>
   );
 }

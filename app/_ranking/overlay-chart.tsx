@@ -1,7 +1,11 @@
 import type { CSSProperties } from "react";
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { LeagueComparison } from "@/lib/ranking/contract";
 import { BASE_LABELS, baseUnsyncedNote, formatRate } from "./format";
+import {
+  MARKET_COPY,
+  type AnyLeagueComparison,
+  type PageSelection,
+} from "./market";
 import { reachLabel } from "./rank-chip";
 import "./overlay-chart.css";
 
@@ -12,7 +16,7 @@ const HEIGHT = 200;
 
 type Plotted = { readonly day: number; readonly value: number };
 
-type Traded = Extract<LeagueComparison, { kind: "traded" }>;
+type Traded = Extract<AnyLeagueComparison, { kind: "traded" }>;
 
 function valueOf(point: Traded, scale: ChartScale): Plotted[] {
   return point.series.flatMap((entry) =>
@@ -66,12 +70,13 @@ function runsOf(series: Traded): number[][] {
  * per League under it on the same axis. "Index" lines every League up at 100 on its first data point; "Rate" draws the real rate.
  */
 export function OverlayChart(props: {
-  leagues: readonly LeagueComparison[];
+  market: PageSelection["market"];
+  leagues: readonly AnyLeagueComparison[];
   upTo: number;
   scale: ChartScale;
   base: BaseCurrency;
 }) {
-  const { leagues, upTo, scale, base } = props;
+  const { market, leagues, upTo, scale, base } = props;
   const traded = leagues.flatMap((league, order) =>
     league.kind === "traded"
       ? [{ league, order, points: valueOf(league, scale) }]
@@ -191,18 +196,25 @@ export function OverlayChart(props: {
           </span>
         ))}
       </div>
-      <CoverageLanes leagues={leagues} upTo={upTo} scale={scale} base={base} />
+      <CoverageLanes
+        market={market}
+        leagues={leagues}
+        upTo={upTo}
+        scale={scale}
+        base={base}
+      />
     </figure>
   );
 }
 
 function CoverageLanes(props: {
-  leagues: readonly LeagueComparison[];
+  market: PageSelection["market"];
+  leagues: readonly AnyLeagueComparison[];
   upTo: number;
   scale: ChartScale;
   base: BaseCurrency;
 }) {
-  const { leagues, upTo, scale, base } = props;
+  const { market, leagues, upTo, scale, base } = props;
   return (
     <ul className="lanes" aria-label="Coverage by League">
       {leagues.map((league, order) => (
@@ -215,6 +227,7 @@ function CoverageLanes(props: {
             {league.league}
           </span>
           <LaneTrack
+            market={market}
             league={league}
             order={order % 6}
             upTo={upTo}
@@ -229,7 +242,7 @@ function CoverageLanes(props: {
 
 /** Where the League's line ends, in the chart's scale: its Index, or its real rate in the Base currency. */
 function LaneValue(props: {
-  league: LeagueComparison;
+  league: AnyLeagueComparison;
   scale: ChartScale;
   base: BaseCurrency;
 }) {
@@ -252,15 +265,16 @@ function LaneValue(props: {
 
 /**
  * The days the League has the item, on the chart's axis: "no data" before a late item's first point, a gap where a day is
- * missing, and an end at a short League's last day marked "day {last} of {N}". A League without the item reads "Not traded".
+ * missing, and an end at a short League's last day marked "day {last} of {N}". A League without the item says so in its lane.
  */
 function LaneTrack(props: {
-  league: LeagueComparison;
+  market: PageSelection["market"];
+  league: AnyLeagueComparison;
   order: number;
   upTo: number;
   base: BaseCurrency;
 }) {
-  const { league, order, upTo, base } = props;
+  const { market, league, order, upTo, base } = props;
   const share = (day: number) => (upTo === 0 ? 0 : day / upTo);
   const x = (day: number) => `${share(day) * 100}%`;
   switch (league.kind) {
@@ -278,7 +292,7 @@ function LaneTrack(props: {
     case "not-traded":
       return (
         <span className="lane-track lane-empty">
-          <span className="lane-note">Not traded</span>
+          <span className="lane-note">{MARKET_COPY[market].absent}</span>
         </span>
       );
     case "not-started":

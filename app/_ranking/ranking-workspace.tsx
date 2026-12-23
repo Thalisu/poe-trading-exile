@@ -14,11 +14,12 @@ import {
 import type { LeagueReach } from "@/lib/ranking/contract";
 import {
   overviewHref,
+  type AnyComparison,
   type AnyItemId,
   type AnyRow,
   type PageSelection,
 } from "./market";
-import { OverviewPanel, type Compared } from "./overview-panel";
+import { OverviewPanel } from "./overview-panel";
 import { RankingTable } from "./ranking-table";
 import "./overview-panel.css";
 import "./ranking-workspace.css";
@@ -38,7 +39,7 @@ export function RankingWorkspace(props: {
   risers: readonly AnyRow[];
   fallers: readonly AnyRow[];
   reaches: readonly LeagueReach[];
-  comparison: Compared | null;
+  comparison: AnyComparison | null;
 }) {
   const { page, risers, fallers, reaches, comparison } = props;
   const { query } = page.selection;
@@ -149,6 +150,7 @@ export function RankingWorkspace(props: {
         />
       ) : (
         <OverviewPanel
+          market={page.market}
           comparison={comparison}
           upTo={query.upTo}
           base={query.base}

@@ -1,14 +1,25 @@
 import type { ItemId, StashItemId } from "@/lib/economy/types";
 import { selectionHref, stashHref } from "@/lib/ranking/address";
-import type { RankedRow, RankingSelection } from "@/lib/ranking/contract";
+import type {
+  ComparisonAnswer,
+  RankedRow,
+  RankingSelection,
+} from "@/lib/ranking/contract";
 import type { StashAnswer, StashSelection } from "@/lib/ranking/stash-contract";
 
-type StashRow = Extract<StashAnswer, { kind: "ranked" }>["risers"][number];
+type StashRanked = Extract<StashAnswer, { kind: "ranked" }>;
 
 /** A row of either ranking page's tables. */
-export type AnyRow = RankedRow | StashRow;
+export type AnyRow = RankedRow | StashRanked["risers"][number];
 
 export type AnyItemId = AnyRow["item"]["itemId"];
+
+/** One item of either page compared across every selected League. */
+export type AnyComparison =
+  | Extract<ComparisonAnswer, { kind: "compared" }>
+  | Extract<StashRanked["overview"], { kind: "compared" }>;
+
+export type AnyLeagueComparison = AnyComparison["leagues"][number];
 
 /** What sets the item apart from another of the same name, e.g. "6 links"; null when nothing does, as for every Exchange item. */
 export function variantOf(item: AnyRow["item"]): string | null {
@@ -59,6 +70,9 @@ export const MARKET_COPY: {
     /** The tag of a row its page hides by default, and why it does. */
     readonly low: string;
     readonly lowHint: string;
+    /** Why an item has no standing in a League: it is there under the floor, or not there at all. */
+    readonly underFloor: string;
+    readonly absent: string;
   };
 } = {
   exchange: {
@@ -66,11 +80,15 @@ export const MARKET_COPY: {
     amountHint: "Average daily volume over the Window",
     low: "low volume",
     lowHint: "Traded under the volume floor over the Window",
+    underFloor: "Under the volume floor",
+    absent: "Not traded",
   },
   stash: {
     amount: "Listings",
     amountHint: "Average daily listing count over the Window",
     low: "few listings",
     lowHint: "Listed under the listing floor over the Window",
+    underFloor: "Under the listing floor",
+    absent: "Not listed",
   },
 };

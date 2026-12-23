@@ -134,6 +134,7 @@ export function RankingTable(props: {
                 {row.chips.map((chip) => (
                   <td key={chip.league} className="col-chip">
                     <RankChip
+                      market={market}
                       chip={chip}
                       reach={reachOf(chip.league)}
                       base={base}

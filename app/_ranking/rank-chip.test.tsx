@@ -14,6 +14,7 @@ const leagueNamed = (name: string): LeagueName =>
 test("a chip for a League without Exalted Orb history reads unranked and names the missing history", () => {
   render(
     <RankChip
+      market="exchange"
       chip={{ kind: "base-unsynced", league: leagueNamed("Dawn of the Hunt") }}
       reach={undefined}
       base="exalted"

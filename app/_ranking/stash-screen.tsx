@@ -44,7 +44,9 @@ export async function StashScreen(props: {
           risers={answer.risers}
           fallers={answer.fallers}
           reaches={answer.leagues}
-          comparison={null}
+          comparison={
+            answer.overview.kind === "compared" ? answer.overview : null
+          }
         />
       ) : null}
     </RankingFrame>
