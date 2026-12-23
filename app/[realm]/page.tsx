@@ -20,7 +20,7 @@ export default async function Page(props: {
   return (
     <div className="shell">
       <header className="masthead">
-        <h1 className="wordmark">Trading Exile</h1>
+        <h1>Trading Exile</h1>
         <p className="masthead-note">
           Change from each league&rsquo;s Day 0, ranked
         </p>

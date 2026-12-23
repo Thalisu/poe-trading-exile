@@ -25,8 +25,8 @@ import {
   REALM_LABELS,
   typeLabel,
 } from "./format";
+import { Segmented } from "./segmented";
 import { useLeagueStatus } from "./sync-status";
-import "./segmented.css";
 import "./controls-bar.css";
 
 type ShownChange = Exclude<
@@ -160,35 +160,6 @@ export function ControlsBar(props: { selection: RankingSelection }) {
         <span>Show low volume</span>
       </label>
     </div>
-  );
-}
-
-function Segmented<V extends string>(props: {
-  legend: string;
-  name: string;
-  options: readonly { value: V; label: string }[];
-  value: V;
-  onChange: (value: V) => void;
-}) {
-  const groupId = useId();
-  return (
-    <fieldset className="control">
-      <legend className="control-label">{props.legend}</legend>
-      <div className="segmented">
-        {props.options.map((option) => (
-          <label key={option.value} className="segment">
-            <input
-              type="radio"
-              name={`${groupId}-${props.name}`}
-              value={option.value}
-              checked={props.value === option.value}
-              onChange={() => props.onChange(option.value)}
-            />
-            <span>{option.label}</span>
-          </label>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 
