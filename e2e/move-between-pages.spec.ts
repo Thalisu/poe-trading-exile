@@ -17,7 +17,7 @@ import { Navbar } from "./pages/navbar.page";
 import { holdPageRequest } from "./pages/page-requests";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
-test("pressing Cards and then Exchange from the Exchange page left at a full selection in Chaos opens each marked and in Chaos, the Exchange page at its defaults, and going back returns the selection it had", async ({
+test("pressing Cards and then Exchange from the Exchange page left at a full selection in Chaos opens each marked and in Chaos, the Exchange page at its defaults, and going back returns the selection it had; pressing Exchange there reopens it at its defaults in Chaos, one Back away from that selection", async ({
   page,
   withSoleLeagues,
 }) => {
@@ -143,7 +143,7 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
       // An open overview takes the place of the tables' sparkline column, which expectSelection reads the Window from.
       await ranking.overviewPanel.overviewCloseButton("item-1").click();
       // The selection built above: both Leagues ranked by B in Chaos up to League day 7, low volume shown.
-      await ranking.expectSelection({
+      const fullSelection: ExpectedSelection = {
         base: "Chaos",
         upToDay: 7,
         lowVolumeShown: true,
@@ -156,6 +156,43 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
           { item: "item-3", change: "+20%", lowVolume: true },
         ],
         fallers: [{ item: "item-2", change: "-75%" }],
+      };
+      await ranking.expectSelection(fullSelection);
+
+      await test.step("Exchange pressed on the Exchange page", async () => {
+        await ranking.itemRow("Risers", "item-1").click();
+        await expect(page).toHaveURL((url) => url.searchParams.has("item"));
+        await ranking.expectOverviewOn("Risers", "item-1", "the second click");
+        const fullSelectionAddress = page.url();
+
+        await navbar.pageLink("Exchange").click();
+        await expect(
+          page,
+          "pressing the current page keeps the Base currency and nothing else of the selection",
+        ).toHaveURL("/poe1?base=chaos");
+        await navbar.expectCurrentPage("Exchange");
+        await ranking.expectSelection(defaultsInChaos);
+        await expect(
+          page.getByRole("complementary"),
+          "no overview open once the current page is pressed",
+        ).toHaveCount(0);
+        await expect(
+          ranking.selectedRows,
+          "no row selected once the current page is pressed",
+        ).toHaveCount(0);
+
+        await page.goBack();
+        await expect(
+          page,
+          "one Back leaves the defaults the press opened",
+        ).toHaveURL(fullSelectionAddress);
+        await ranking.expectOverviewOn(
+          "Risers",
+          "item-1",
+          "going back from the press on the current page",
+        );
+        await ranking.overviewPanel.overviewCloseButton("item-1").click();
+        await ranking.expectSelection(fullSelection);
       });
     },
   );
