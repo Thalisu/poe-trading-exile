@@ -243,18 +243,21 @@ const everyPage = [
     realm: "PoE 1",
     realmPages: ["Exchange", "Stash", "Cards"],
     exchangeAddress: "/poe1",
+    currentPage: "Exchange",
   },
   {
     address: "/poe2",
     realm: "PoE 2",
     realmPages: ["Exchange", "Stash"],
     exchangeAddress: "/poe2",
+    currentPage: "Exchange",
   },
   {
     address: "/poe1/cards",
     realm: "PoE 1",
     realmPages: ["Exchange", "Stash", "Cards"],
     exchangeAddress: "/poe1",
+    currentPage: "Cards",
   },
 ] as const;
 
@@ -290,6 +293,20 @@ test("every page shows the navbar: the wordmark opening the Realm's Exchange pag
         `the wordmark on ${address} opens the Exchange page`,
       ).toBeVisible();
       await navbar.expectRealmSelected(realm);
+    });
+  }
+});
+
+test("the page being read is the one navbar link underlined and announced as the current page", async ({
+  page,
+}) => {
+  const navbar = new Navbar(new RankingPage(page));
+
+  for (const { address, currentPage } of everyPage) {
+    await test.step(`the current page on ${address}`, async () => {
+      await page.goto(address);
+
+      await navbar.expectCurrentPage(currentPage);
     });
   }
 });

@@ -2,6 +2,9 @@ import { expect, type Locator } from "@playwright/test";
 
 import type { RankingPage } from "./ranking.page";
 
+/** A page of the site by the label its navbar link shows. */
+export type PageLabel = "Exchange" | "Stash" | "Cards";
+
 /** The navbar across the top of every page: the wordmark, the Realm's pages and the Realm switch, reached by role only. */
 export class Navbar {
   /** The "Trading Exile" link to the Realm's Exchange page. */
@@ -39,6 +42,36 @@ export class Navbar {
         `the Realm switch shows ${realm} ${realm === selected ? "selected" : "not selected"}`,
       ).toBeChecked({ checked: realm === selected });
     }
+  }
+
+  /** Asserts `current` is the one link announced as the current page and the one page link underlined; retries until both hold. */
+  async expectCurrentPage(current: PageLabel): Promise<void> {
+    await expect(
+      this.ranking.navbar.locator('[aria-current="page"]'),
+      `${current} is the one link announced as the current page`,
+    ).toHaveText([current]);
+    await expect
+      .poll(() => this.underlinedPages(), {
+        message: `${current} is the one page link underlined`,
+      })
+      .toEqual([current]);
+  }
+
+  /** The labels of the page links with an underline showing. The line is each link's `::after`, which no locator reaches. */
+  private underlinedPages(): Promise<string[]> {
+    return this.pageLinks.evaluateAll((links) =>
+      links
+        .filter((link) => {
+          const line = getComputedStyle(link, "::after");
+          // Without `content` nothing is drawn, yet the other properties still compute as if it were.
+          return (
+            line.content !== "none" &&
+            parseFloat(line.height) > 0 &&
+            line.backgroundColor !== "rgba(0, 0, 0, 0)"
+          );
+        })
+        .map((link) => link.textContent ?? ""),
+    );
   }
 
   /**
