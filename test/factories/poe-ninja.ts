@@ -99,8 +99,19 @@ export type Poe2StashLine = StashLineIdentity & {
 export type StashOverview =
   { lines: Poe1StashLine[] } | { core: ExchangeCore; lines: Poe2StashLine[] };
 
-/** One stash `type` of one league. */
-export type StashTypeEconomy = { overview: StashOverview };
+/** One day poe.ninja priced a stash item; a day nobody listed it has no entry. */
+export type StashHistoryEntry = {
+  count: number;
+  value: number;
+  /** Counted back from the day the answer was generated, or from an ended league's last day. */
+  daysAgo: number;
+};
+
+/** One stash `type` of one league: its overview and, oldest entry first, the history of each item, keyed by item id; an item left out answers 404. */
+export type StashTypeEconomy = {
+  overview: StashOverview;
+  histories?: Record<string, readonly StashHistoryEntry[]>;
+};
 
 /** What poe.ninja serves for one realm: its index-state and the economy of each league, keyed by league name then type. */
 export type RealmScenario = {

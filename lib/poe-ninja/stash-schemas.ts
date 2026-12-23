@@ -1,8 +1,18 @@
 import { z } from "zod";
-import type { StashItem, StashItemId, StashVariant } from "@/lib/economy/types";
+import type {
+  IsoDay,
+  ListingCount,
+  Rate,
+  StashItem,
+  StashItemId,
+  StashPoint,
+  StashVariant,
+} from "@/lib/economy/types";
 import { imagePathSchema } from "@/lib/poe-ninja/schemas";
 
 const CDN_ORIGIN = "https://web.poecdn.com";
+
+const DAY_MS = 86_400_000;
 
 const iconSchema = z
   .string()
@@ -84,3 +94,29 @@ function toStashItems(lines: readonly Line[]): readonly StashItem[] {
 export const stashOverviewSchema = z
   .object({ lines: z.array(lineSchema) })
   .transform(({ lines }) => toStashItems(lines));
+
+function daysBefore(day: IsoDay, days: number): IsoDay {
+  return new Date(Date.parse(day) - days * DAY_MS)
+    .toISOString()
+    .slice(0, 10) as IsoDay;
+}
+
+export function stashHistorySchema({
+  countedFrom,
+}: {
+  countedFrom: IsoDay;
+}): z.ZodType<readonly StashPoint[]> {
+  return z.array(
+    z
+      .object({
+        count: z.number().int().nonnegative(),
+        value: z.number().finite().positive(),
+        daysAgo: z.number().int().nonnegative(),
+      })
+      .transform(({ count, value, daysAgo }): StashPoint => ({
+        day: daysBefore(countedFrom, daysAgo),
+        rate: value as Rate,
+        listings: count as ListingCount,
+      })),
+  );
+}

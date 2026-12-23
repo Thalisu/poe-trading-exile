@@ -74,6 +74,14 @@ export type HistoryPoint = {
   readonly volume: Volume;
 };
 
+/** How many listings poe.ninja priced the item from on one day; never a Volume. */
+export type ListingCount = Brand<number, "ListingCount">;
+
+/** One day of a Stash item, its rate in the currency poe.ninja priced it in that day, which the history itself does not name. */
+export type StashPoint = Pick<HistoryPoint, "day" | "rate"> & {
+  readonly listings: ListingCount;
+};
+
 export type PairHistory = {
   readonly pair: ItemId;
   readonly points: readonly HistoryPoint[];

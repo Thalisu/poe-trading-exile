@@ -20,10 +20,13 @@ export type FakePoeNinja = {
   requests: ServedRequest[];
 };
 
-function json(body: unknown): Response {
+function json(
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
   });
 }
 
@@ -139,12 +142,14 @@ function notFound(): Response {
  * Stands in for poe.ninja's HTTP API, answering from `scenario` by URL.
  * Any URL the scenario does not cover answers 404 so a stray request shows.
  * With `etags`, each 200 answer carries `etagFor(url)`, and a request whose `If-None-Match` matches it answers 304 with no body.
+ * A stash history answers with a `Date` of the clock's now and no `Age`, as an uncached answer; `stashHistoryHeaders` overrides either.
  */
 export function fakePoeNinjaFetch(args: {
   scenario: PoeNinjaScenario;
   clock: FakeClock;
   interruptions?: readonly Interruption[];
   etags?: boolean;
+  stashHistoryHeaders?: { readonly date?: string; readonly age?: string };
 }): FakePoeNinja {
   const requests: ServedRequest[] = [];
   let inFlight = 0;
@@ -200,6 +205,24 @@ export function fakePoeNinjaFetch(args: {
           ? realm.stash?.[league]?.[type]
           : undefined;
       return stash ? json(stash.overview) : notFound();
+    }
+    if (route === "economy/stash/current/item/history") {
+      const history =
+        league !== null && type !== null
+          ? realm.stash?.[league]?.[type]?.histories?.[
+              url.searchParams.get("id") ?? ""
+            ]
+          : undefined;
+      return history
+        ? json(history, {
+            date:
+              args.stashHistoryHeaders?.date ??
+              new Date(args.clock.now()).toUTCString(),
+            ...(args.stashHistoryHeaders?.age === undefined
+              ? {}
+              : { age: args.stashHistoryHeaders.age }),
+          })
+        : notFound();
     }
 
     const economy =

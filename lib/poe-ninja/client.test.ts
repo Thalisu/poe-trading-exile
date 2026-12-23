@@ -7,6 +7,7 @@ import {
   indexStateSchema,
   overviewSchema,
 } from "@/lib/poe-ninja/schemas";
+import { stashOverviewSchema } from "@/lib/poe-ninja/stash-schemas";
 import {
   indexStateLeague,
   leagueEconomy,
@@ -37,6 +38,16 @@ function oneLeagueScenario() {
     [realm]: { indexState, economies: { Covens: economy } },
   };
   return { scenario, indexState, economy };
+}
+
+/** `day` as the client reads it from the history of an exchange item priced on that day alone. */
+function pricedDay(day: string) {
+  const { Currency } = leagueEconomy(realm, ["Currency"], {
+    firstDay: day,
+    days: 1,
+  });
+  return detailsSchema.parse(Currency.details["divine-orb"]).pairs[0].points[0]
+    .day;
 }
 
 test("several answers asked for at once reach poe.ninja one at a time, each at least one second after the previous one started, and each caller gets the answer served for its URL", async () => {
@@ -463,5 +474,95 @@ test.each([
     });
 
     expect(answer).toEqual({ kind: "fresh", value: listed, etag: null });
+  },
+);
+
+test.each([
+  {
+    answered: "a current League's uncached answer",
+    realm: "poe1",
+    type: "UniqueWeapon",
+    lastDay: null,
+    headers: { date: "Thu, 03 Dec 2026 00:10:00 GMT" },
+    days: ["2026-11-29", "2026-12-02", "2026-12-03"],
+  },
+  {
+    answered:
+      "a current League's cached answer, generated before the UTC midnight it was served after",
+    realm: "poe2",
+    type: "UniqueWeapons",
+    lastDay: null,
+    headers: { date: "Thu, 03 Dec 2026 00:10:00 GMT", age: "1800" },
+    days: ["2026-11-28", "2026-12-01", "2026-12-02"],
+  },
+  {
+    answered: "an ended League's answer",
+    realm: "poe1",
+    type: "UniqueWeapon",
+    lastDay: "2026-10-02",
+    headers: { date: "Thu, 03 Dec 2026 00:10:00 GMT", age: "1800" },
+    days: ["2026-09-28", "2026-10-01", "2026-10-02"],
+  },
+] as const)(
+  "a Stash item's history answers one point per day poe.ninja priced it, on the calendar day it was priced whatever the run's clock reads, with its rate as served and its listing count ($answered)",
+  async ({ realm, type, lastDay, headers, days }) => {
+    const listed = [indexStateLeague(realm, "Covens")];
+    const indexState: IndexState = {
+      economyLeagues: lastDay === null ? listed : [],
+      oldEconomyLeagues: lastDay === null ? [] : listed,
+      buildLeagues: [],
+    };
+    const { economyLeagues, oldEconomyLeagues } =
+      indexStateSchema.parse(indexState);
+    const [{ name }] = [...economyLeagues, ...oldEconomyLeagues];
+    const overview = stashOverview(realm, [
+      { id: 129648, name: "The Golden Charlatan" },
+    ]);
+    const [{ itemId }] = stashOverviewSchema.parse(overview);
+    const scenario: PoeNinjaScenario = {
+      [realm]: {
+        indexState,
+        economies: {},
+        stash: {
+          Covens: {
+            [type]: {
+              overview,
+              histories: {
+                "129648": [
+                  { count: 166, value: 0.0385, daysAgo: 4 },
+                  { count: 12, value: 0.05, daysAgo: 1 },
+                  { count: 7, value: 142.5, daysAgo: 0 },
+                ],
+              },
+            },
+          },
+        },
+      },
+    };
+    const clock = fakeClock(Date.parse("2026-12-06T12:00:00Z"));
+    const poeNinja = fakePoeNinjaFetch({
+      scenario,
+      clock,
+      stashHistoryHeaders: headers,
+    });
+    const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+
+    const answer = await client.stashHistory({
+      league: { realm, name },
+      type,
+      itemId,
+      lastDay: lastDay === null ? null : pricedDay(lastDay),
+      etag: null,
+    });
+
+    expect(answer).toEqual({
+      kind: "fresh",
+      value: [
+        { day: days[0], rate: 0.0385, listings: 166 },
+        { day: days[1], rate: 0.05, listings: 12 },
+        { day: days[2], rate: 142.5, listings: 7 },
+      ],
+      etag: null,
+    });
   },
 );
