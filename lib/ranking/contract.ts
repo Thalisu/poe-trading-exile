@@ -90,7 +90,7 @@ export type ItemStart =
   | { readonly kind: "day-zero" }
   | { readonly kind: "late"; readonly first: LeagueDay };
 
-type FloorMark = { readonly kind: "normal" } | { readonly kind: "low" };
+export type FloorMark = { readonly kind: "normal" } | { readonly kind: "low" };
 
 export type RankChip =
   | {
@@ -104,14 +104,16 @@ export type RankChip =
   | { readonly kind: "not-traded"; readonly league: LeagueName }
   | { readonly kind: "base-unsynced"; readonly league: LeagueName };
 
-export type Standing =
+export type StandingOf<Mark extends FloorMark> =
   | {
       readonly kind: "ranked";
       readonly rank: Rank;
       readonly table: Table;
-      readonly mark: FloorMark;
+      readonly mark: Mark;
     }
   | { readonly kind: "under-floor" };
+
+export type Standing = StandingOf<FloorMark>;
 
 /** An item as the screen names and draws it; `image` is null for an item stored before the store kept images. */
 export type RankedItem = {

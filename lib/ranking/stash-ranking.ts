@@ -7,6 +7,7 @@ import {
   type ItemId,
   type StashItemId,
 } from "@/lib/economy/types";
+import type { Standing } from "@/lib/ranking/contract";
 import {
   type MarketRead,
   type MarketReading,
@@ -53,7 +54,9 @@ export async function readStash(args: {
     measure: {
       floor: query.listingFloor,
       row: ({ average }) => ({ listings: averageListings(average) }),
-      facts: ({ standing }) => ({ standing }),
+      facts: ({ average, standing }) => ({
+        standing: listingStanding(average, standing),
+      }),
     },
     leagues,
   };
@@ -69,6 +72,21 @@ export async function readStash(args: {
   return {
     ...answer,
     overview: comparison?.kind === "compared" ? comparison : { kind: "closed" },
+  };
+}
+
+function listingStanding(
+  average: number,
+  standing: Standing,
+): StashMarket["facts"]["standing"] {
+  if (standing.kind === "under-floor") return standing;
+  const { mark } = standing;
+  return {
+    ...standing,
+    mark:
+      mark.kind === "low"
+        ? mark
+        : { kind: "normal", listings: averageListings(average) },
   };
 }
 

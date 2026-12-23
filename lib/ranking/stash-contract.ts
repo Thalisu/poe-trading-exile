@@ -4,7 +4,7 @@ import type {
   ComparisonAnswerOf,
   RankingAnswerOf,
   RankingQuery,
-  Standing,
+  StandingOf,
 } from "@/lib/ranking/contract";
 
 export type StashQuery = Pick<
@@ -16,11 +16,16 @@ export type StashQuery = Pick<
   readonly listingFloor: AverageListings;
 };
 
+/** The count exists only on an item at or over the Listing floor, so none can be read for one under it. */
+type ListingMark =
+  | { readonly kind: "normal"; readonly listings: AverageListings }
+  | { readonly kind: "low" };
+
 export type StashMarket = {
   readonly type: StashType;
   readonly item: StashItem;
   readonly row: { readonly listings: AverageListings };
-  readonly facts: { readonly standing: Standing };
+  readonly facts: { readonly standing: StandingOf<ListingMark> };
 };
 
 type MarketAnswer = RankingAnswerOf<StashMarket>;
