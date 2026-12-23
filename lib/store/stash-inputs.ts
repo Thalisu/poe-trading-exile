@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import type { StashType } from "@/lib/economy/realms";
 import type {
   ImagePath,
@@ -43,7 +44,7 @@ export async function queryStashInputs(
     {
       pivot: ItemId | null;
       dayZero: IsoDay | null;
-      basePoints: [day: number, rate: Rate][];
+      currencyPoints: [currency: ItemId, day: number, rate: Rate][];
       baseSynced: boolean;
       items: ItemRow[];
     }[]
@@ -53,10 +54,11 @@ export async function queryStashInputs(
       where realm = ${league.realm} and name = ${league.name}
     )
     select l.core_primary as pivot, to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
-      (select coalesce(json_agg(json_build_array(b.day - l.day_zero, b.rate) order by b.day), '[]'::json)
-        from item_history b
-        where b.realm = l.realm and b.league = l.name and b.item_id = ${base} and b.pair = l.core_primary
-          and b.day between l.day_zero and l.day_zero + ${throughDay}::int) as "basePoints",
+      (select coalesce(json_agg(json_build_array(c.item_id, c.day - l.day_zero, c.rate)), '[]'::json)
+        from item_history c
+        where c.realm = l.realm and c.league = l.name and c.item_id in ${sql(Object.values(BASE_CURRENCY_ITEMS))}
+          and c.item_id <> l.core_primary and c.pair = l.core_primary
+          and c.day between l.day_zero and l.day_zero + ${throughDay}::int) as "currencyPoints",
       exists (select 1 from items bi
         where bi.realm = l.realm and bi.league = l.name and bi.item_id = ${base}
           and bi.history_synced_at is not null) as "baseSynced",
@@ -97,12 +99,15 @@ export async function queryStashInputs(
       return { day: isoDayOf(offset), rate, listings, pair };
     }),
   }));
-  const daily = new Map<ItemId, ReadonlyMap<IsoDay, Rate>>();
-  if (base !== pivot)
-    daily.set(
-      base,
-      new Map(row.basePoints.map(([offset, rate]) => [isoDayOf(offset), rate])),
-    );
+  const daily = new Map<ItemId, Map<IsoDay, Rate>>();
+  for (const [currency, offset, rate] of row.currencyPoints) {
+    let rates = daily.get(currency);
+    if (rates === undefined) {
+      rates = new Map();
+      daily.set(currency, rates);
+    }
+    rates.set(isoDayOf(offset), rate);
+  }
 
   return {
     kind: "read",
