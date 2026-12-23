@@ -1,8 +1,3 @@
-import {
-  readAddress,
-  realmSwitchHref,
-  type AddressParams,
-} from "@/lib/ranking/address";
 import { navbarLinks, realmPagePath } from "@/lib/site/realm-pages";
 import { withLeagueReadsHeld } from "./backend/leagues";
 import { dayZeros } from "./data/day-zero";
@@ -200,12 +195,13 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
   );
 });
 
-test("the Realm switch's address from PoE 1's Cards page in Chaos, its address still holding a type, an \"Up to day\" and low volume shown, opens PoE 2's Exchange page at its defaults in Chaos", async ({
+test('pressing "PoE 2" on PoE 1\'s Cards page in Chaos, its address still holding a type, an "Up to day" and low volume shown, selects it at once and shows the page as busy, then opens PoE 2\'s Exchange page, marked and with no Cards in the navbar, at its defaults in Chaos', async ({
   page,
   withSoleLeagues,
 }) => {
   const [currentDay, previousDay] = dayZeros(2);
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
   const cards = new CardsPage(page);
 
   // Every setting left in the Cards address would show if it crossed over: the current League runs to League day 7 and its
@@ -251,17 +247,46 @@ test("the Realm switch's address from PoE 1's Cards page in Chaos, its address s
         "the Cards address still holds the settings the switch has to leave behind",
       ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsAddress);
 
-      const params: AddressParams = Object.fromEntries(
-        new URL(page.url()).searchParams,
-      );
-      await page.goto(
-        realmSwitchHref({
-          from: { realm: "poe1", page: "cards" },
-          to: "poe2",
-          address: readAddress(params),
-        }),
-      );
-      await ranking.untilInteractive();
+      const poe2Page = await holdPageRequest(page, "/poe2");
+
+      await ranking.segment("Realm", "PoE 2").click();
+
+      await poe2Page.untilAsked();
+      await navbar.expectRealmSelected("PoE 2");
+      await expect(
+        ranking.underNavbar,
+        "the Cards page is announced as busy while PoE 2's page is on its way",
+      ).toHaveAttribute("aria-busy", "true");
+      await expect(
+        ranking.underNavbar,
+        "the Cards page is dimmed while PoE 2's page is on its way",
+      ).not.toHaveCSS("opacity", "1");
+      await expect(
+        cards.heading,
+        "the Cards page stays on screen while PoE 2's page is on its way",
+      ).toBeVisible();
+
+      poe2Page.release();
+
+      await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+      await expect(
+        ranking.heading,
+        "PoE 2's Exchange page opens, not a missing page",
+      ).toBeVisible();
+      await expect(
+        ranking.underNavbar,
+        "the page is no longer announced as busy once PoE 2's has arrived",
+      ).toHaveAttribute("aria-busy", "false");
+      await expect(
+        ranking.underNavbar,
+        "the page is no longer dimmed once PoE 2's has arrived",
+      ).toHaveCSS("opacity", "1");
+      await navbar.expectRealmSelected("PoE 2");
+      await navbar.expectCurrentPage("Exchange");
+      await expect(
+        navbar.pageLink("Cards"),
+        "PoE 2 has no Cards page, so its navbar offers none",
+      ).toHaveCount(0);
 
       // PoE 2's defaults in Chaos: its first type, the current League ranked over the previous one, up to League day 3, low
       // volume hidden.
