@@ -10,6 +10,17 @@ export type AnyRow = RankedRow | StashRow;
 
 export type AnyItemId = AnyRow["item"]["itemId"];
 
+/** What sets the item apart from another of the same name, e.g. "6 links"; null when nothing does, as for every Exchange item. */
+export function variantOf(item: AnyRow["item"]): string | null {
+  return "variant" in item ? item.variant : null;
+}
+
+/** The item in words alone, for a label no tag stands beside: "Kaom's Heart, 6 links". */
+export function itemLabel(item: AnyRow["item"]): string {
+  const variant = variantOf(item);
+  return variant === null ? item.name : `${item.name}, ${variant}`;
+}
+
 /** The selection a ranking page stands at, told apart by what it ranks. */
 export type PageSelection =
   | { readonly market: "exchange"; readonly selection: RankingSelection }

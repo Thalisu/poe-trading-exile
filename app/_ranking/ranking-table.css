@@ -169,6 +169,12 @@
   white-space: nowrap;
 }
 
+/* Part of what the item is, not a warning about it: the name's own ink on a filled ground, where the other tags are muted. */
+.tag-variant {
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+
 .tag-late {
   color: var(--ink-muted);
 }

@@ -5,12 +5,14 @@ import { BASE_LABELS, formatChange, formatAmount } from "./format";
 import { ItemIcon } from "./item-icon";
 import {
   MARKET_COPY,
+  itemLabel,
   type AnyItemId,
   type AnyRow,
   type PageSelection,
 } from "./market";
 import { RankChip } from "./rank-chip";
 import { Sparkline } from "./sparkline";
+import { VariantTag } from "./variant-tag";
 import "./change.css";
 import "./ranking-table.css";
 
@@ -99,6 +101,7 @@ export function RankingTable(props: {
                   <span className="item">
                     <ItemIcon name={row.item.name} image={row.item.image} />
                     <span className="item-name">{row.item.name}</span>
+                    <VariantTag item={row.item} />
                     {row.start.kind === "late" ? (
                       <span
                         className="tag tag-late"
@@ -125,7 +128,7 @@ export function RankingTable(props: {
                     series={row.series}
                     upTo={upTo}
                     table={table}
-                    label={`${row.item.name} rate, day ${row.start.kind === "late" ? row.start.first : 0} to ${upTo}`}
+                    label={`${itemLabel(row.item)} rate, day ${row.start.kind === "late" ? row.start.first : 0} to ${upTo}`}
                   />
                 </td>
                 {row.chips.map((chip) => (
