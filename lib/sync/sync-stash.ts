@@ -22,6 +22,7 @@ import type {
   StashStore,
 } from "@/lib/store/stash-contract";
 import { settleStashCurrencies } from "@/lib/sync/stash-currencies";
+import { stashTurns } from "@/lib/sync/stash-turns";
 
 const SAMPLE_SIZE = 20;
 
@@ -147,17 +148,16 @@ async function syncStashType(args: {
 }
 
 /**
- * Gives each stored League of the Realms with a pass to do one Stash pass. A League without a pass
- * begins one: the overview of every type of the Realm's stash list is read, sent with the stored etag,
+ * Gives each stored League of the Realms the Stash pass `stashTurns` says is due, if any. A turn that
+ * begins a pass reads the overview of every type of the Realm's stash list, sent with the stored etag,
  * before the store starts the pass with its total; a League with nothing listed is left with nothing
- * written. A League with a running pass resumes it without reading any overview. Either way the history
+ * written. A turn that resumes a running pass reads no overview. Either way the history
  * of each pending item is then read and recorded, and the pass completed. In PoE 1 every day is recorded
  * against its type's currency. In PoE 2 that currency holds for the latest day only, so a sample of each
  * type's pending items is read first, without etags, to settle the currency of each day, once per pass: a resumed
  * pass prices against the stored ones. A day left
  * unsettled is not recorded, and its item is recorded without an etag, so its next pass reads the whole history again.
- * A League whose pass is complete is left alone, as is an ended League with no stored last day, whose
- * history's days could not be dated. Any failed request rejects and ends the run.
+ * Any failed request rejects and ends the run.
  */
 export async function syncStash(args: {
   realms: readonly Realm[];
@@ -168,10 +168,9 @@ export async function syncStash(args: {
   const { store } = args;
   const client = createPoeNinjaClient({ fetch: args.fetch, clock: args.clock });
   const states = await store.stashStates({ realms: args.realms });
-  for (const { league, standing, pass, lastDay } of states) {
-    if (pass.kind === "complete") continue;
-    if (standing === "ended" && lastDay === null) continue;
-    if (pass.kind === "unstarted") {
+  const turns = stashTurns({ states, now: args.clock.now() });
+  for (const { kind, league, lastDay } of turns) {
+    if (kind === "begin") {
       const listings: StashListing[] = [];
       for (const type of STASH_TYPES[league.realm]) {
         const answer = await client.stashOverview({
@@ -194,7 +193,7 @@ export async function syncStash(args: {
       await syncStashType({
         league,
         pending,
-        lastDay: standing === "ended" ? lastDay : null,
+        lastDay,
         divinePerExalted,
         client,
         clock: args.clock,

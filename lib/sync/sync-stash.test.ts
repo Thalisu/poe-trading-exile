@@ -15,6 +15,7 @@ import {
   switchingStashHistory,
   type PoeNinjaScenario,
   type Realm,
+  type StashHistoryEntry,
   type StashTypeEconomy,
 } from "@/test/factories/poe-ninja";
 import {
@@ -668,5 +669,75 @@ test("two variants of one name are stored as two Stash items, each with its own 
         { pair: "chaos", day: "2026-12-05", rate: 950, listings: 7 },
       ],
     },
+  ]);
+});
+
+test("a second Stash pass over a League stores each day of an item once, with the values the second pass was served, and keeps the days it was no longer served", async () => {
+  const league = { realm: "poe1", name: "Covens" } as const;
+  const type = "UniqueArmour";
+  const itemId = "90001";
+  const servedWith = (
+    history: readonly StashHistoryEntry[],
+    { exchangeDays }: { exchangeDays: number },
+  ): PoeNinjaScenario => ({
+    poe1: {
+      indexState: {
+        economyLeagues: [indexStateLeague("poe1", league.name)],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+          firstDay: "2026-12-03",
+          days: exchangeDays,
+        }),
+      },
+      stash: {
+        [league.name]: leagueStashEconomy("poe1", STASH_TYPES.poe1, {
+          extraItemsByType: {
+            [type]: [{ id: Number(itemId), name: "Kaom's Heart" }],
+          },
+          historiesByItem: { [itemId]: history },
+        }),
+      },
+    },
+  });
+
+  await syncExchangeThenStash({
+    realm: league.realm,
+    scenario: servedWith(
+      [
+        { count: 41, value: 12, daysAgo: 2 },
+        { count: 43, value: 13, daysAgo: 1 },
+        { count: 44, value: 11, daysAgo: 0 },
+      ],
+      { exchangeDays: 3 },
+    ),
+    at: "2026-12-05T12:00:00Z",
+  });
+  await syncExchangeThenStash({
+    realm: league.realm,
+    scenario: servedWith(
+      [
+        { count: 43, value: 13, daysAgo: 3 },
+        { count: 58, value: 10, daysAgo: 2 },
+        { count: 61, value: 9, daysAgo: 1 },
+        { count: 37, value: 9.5, daysAgo: 0 },
+      ],
+      { exchangeDays: 5 },
+    ),
+    at: "2026-12-07T18:00:00Z",
+  });
+
+  const stored = (await storedStashHistory(league)).filter(
+    (row) => row.type === type && row.itemId === itemId,
+  );
+  const item = { type, itemId, pair: "chaos" };
+  expect(stored.sort(byHistoryKey)).toEqual([
+    { ...item, day: "2026-12-03", rate: 12, listings: 41 },
+    { ...item, day: "2026-12-04", rate: 13, listings: 43 },
+    { ...item, day: "2026-12-05", rate: 10, listings: 58 },
+    { ...item, day: "2026-12-06", rate: 9, listings: 61 },
+    { ...item, day: "2026-12-07", rate: 9.5, listings: 37 },
   ]);
 });
