@@ -35,6 +35,10 @@ test("unchecking every selected League replaces the Risers and Fallers tables wi
   await expect(ranking.noLeagueSelected).toBeVisible();
   await expect(ranking.table("Risers")).toHaveCount(0);
   await expect(ranking.table("Fallers")).toHaveCount(0);
+  await ranking.layout.expectUnderNavbar(
+    ranking.noLeagueSelected,
+    "the note that no League is selected",
+  );
 });
 
 test("a type with no items synced for the Rank by League replaces the Risers and Fallers tables with No {type} items synced for {league} yet.", async ({
@@ -59,15 +63,18 @@ test("a type with no items synced for the Rank by League replaces the Risers and
 
   await ranking.typeSelect.selectOption({ label: "Divination Card" });
 
-  await expect(
-    page
-      .getByText(`No Divination Card items synced for ${league.name} yet.`, {
-        exact: true,
-      })
-      .filter({ visible: true }),
-  ).toBeVisible();
+  const noItemsSynced = page
+    .getByText(`No Divination Card items synced for ${league.name} yet.`, {
+      exact: true,
+    })
+    .filter({ visible: true });
+  await expect(noItemsSynced).toBeVisible();
   await expect(ranking.table("Risers")).toHaveCount(0);
   await expect(ranking.table("Fallers")).toHaveCount(0);
+  await ranking.layout.expectUnderNavbar(
+    noItemsSynced,
+    "the note that no items of the type are synced",
+  );
 });
 
 test("switching the Base currency to Exalted while the Rank by League holds no Exalted Orb history replaces the Risers and Fallers tables with Exalted Orb history not synced for {league} yet.", async ({
@@ -92,14 +99,17 @@ test("switching the Base currency to Exalted while the Rank by League holds no E
 
   await ranking.segment("Base currency", "Exalted").click();
 
-  await expect(
-    page
-      .getByText(`Exalted Orb history not synced for ${league.name} yet.`, {
-        exact: true,
-      })
-      .filter({ visible: true }),
-  ).toBeVisible();
+  const baseNotSynced = page
+    .getByText(`Exalted Orb history not synced for ${league.name} yet.`, {
+      exact: true,
+    })
+    .filter({ visible: true });
+  await expect(baseNotSynced).toBeVisible();
   await expect(ranking.noLeagueSelected).toHaveCount(0);
   await expect(ranking.table("Risers")).toHaveCount(0);
   await expect(ranking.table("Fallers")).toHaveCount(0);
+  await ranking.layout.expectUnderNavbar(
+    baseNotSynced,
+    "the note that the Base currency history is not synced",
+  );
 });

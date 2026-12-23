@@ -198,6 +198,10 @@ test("a sync cut short leaves the captured items ranked and the tab at its last 
         await expect(ranking.table("Risers")).toHaveCount(0);
         await expect(ranking.table("Fallers")).toHaveCount(0);
         await expect(waitingNote).toBeVisible();
+        await ranking.layout.expectUnderNavbar(
+          waitingNote,
+          `the note that ${waiting.name} waits for its first day`,
+        );
       });
     }
   });
