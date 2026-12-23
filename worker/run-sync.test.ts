@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
-import { REALM_TYPES } from "@/lib/economy/realms";
+import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { connectStore } from "@/lib/store/league-store";
 import { runSync } from "@/worker/run-sync";
 import {
   indexStateLeague,
   leagueEconomy,
+  leagueStashEconomy,
   type PoeNinjaScenario,
 } from "@/test/factories/poe-ninja";
 import { fakeClock } from "@/test/mocks/clock";
@@ -32,8 +33,10 @@ async function backendsNamed(applicationName: string): Promise<number> {
   return row.count;
 }
 
-test("a run started from an environment whose DATABASE_URL points at the store syncs every League of both Realms into it and closes its connection", async () => {
-  const scenario: PoeNinjaScenario = {
+/** What poe.ninja serves for both Realms on the fake clock's default day: every Exchange and stash type of a current and an ended PoE 1 League and of a current PoE 2 League. */
+function bothRealmsScenario(): PoeNinjaScenario {
+  const currentDays = { firstDay: "2026-12-03", days: 3 };
+  return {
     poe1: {
       indexState: {
         economyLeagues: [indexStateLeague("poe1", "Covens")],
@@ -41,8 +44,12 @@ test("a run started from an environment whose DATABASE_URL points at the store s
         buildLeagues: [],
       },
       economies: {
-        Covens: leagueEconomy("poe1", REALM_TYPES.poe1),
+        Covens: leagueEconomy("poe1", REALM_TYPES.poe1, currentDays),
         Mirage: leagueEconomy("poe1", REALM_TYPES.poe1),
+      },
+      stash: {
+        Covens: leagueStashEconomy("poe1", STASH_TYPES.poe1),
+        Mirage: leagueStashEconomy("poe1", STASH_TYPES.poe1),
       },
     },
     poe2: {
@@ -51,9 +58,18 @@ test("a run started from an environment whose DATABASE_URL points at the store s
         oldEconomyLeagues: [],
         buildLeagues: [],
       },
-      economies: { "Runes of Aldur": leagueEconomy("poe2", REALM_TYPES.poe2) },
+      economies: {
+        "Runes of Aldur": leagueEconomy("poe2", REALM_TYPES.poe2, currentDays),
+      },
+      stash: {
+        "Runes of Aldur": leagueStashEconomy("poe2", STASH_TYPES.poe2),
+      },
     },
   };
+}
+
+test("a run started from an environment whose DATABASE_URL points at the store syncs every League of both Realms into it and closes its connection", async () => {
+  const scenario = bothRealmsScenario();
   // A name only this run's connections carry, so its backends can be told apart from any other client's.
   const applicationName = `run-sync-test-${process.pid}-${Date.now()}`;
   const clock = fakeClock();
@@ -95,6 +111,37 @@ test("a run started from an environment whose DATABASE_URL points at the store s
 
   expect(mostBackendsDuringRun).toBeGreaterThan(0);
   expect(await backendsNamed(applicationName)).toBe(0);
+});
+
+test("in one run, every Exchange request of both Realms reaches poe.ninja before the first stash request", async () => {
+  const clock = fakeClock();
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario: bothRealmsScenario(),
+    clock,
+  });
+
+  await runSync({
+    env: { DATABASE_URL: localSupabaseDatabaseUrl },
+    fetch,
+    clock,
+  });
+
+  const economyRequests = requests.flatMap(({ url }) => {
+    const [, realm, , section, kind] = new URL(url).pathname.split("/");
+    return section === "economy" ? [{ realm, kind }] : [];
+  });
+  const firstStash = economyRequests.findIndex(({ kind }) => kind === "stash");
+  const exchangePhaseEnd =
+    firstStash === -1 ? economyRequests.length : firstStash;
+  const servedIn = (phase: typeof economyRequests) =>
+    [...new Set(phase.map(({ realm, kind }) => `${realm} ${kind}`))].sort();
+  expect({
+    beforeFirstStash: servedIn(economyRequests.slice(0, exchangePhaseEnd)),
+    fromFirstStashOn: servedIn(economyRequests.slice(exchangePhaseEnd)),
+  }).toEqual({
+    beforeFirstStash: ["poe1 exchange", "poe2 exchange"],
+    fromFirstStashOn: ["poe1 stash", "poe2 stash"],
+  });
 });
 
 test("a run whose sync fails ends with that same failure and leaves no connection to the store open", async () => {
