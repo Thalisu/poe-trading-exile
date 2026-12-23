@@ -1,9 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useOptimistic, type TransitionStartFunction } from "react";
 import { realmSchema, type Realm } from "@/lib/economy/types";
+import {
+  readAddress,
+  realmSwitchHref,
+  type AddressParams,
+} from "@/lib/ranking/address";
 import {
   pageAtPath,
   realmPagePath,
@@ -26,35 +31,66 @@ function realmAtPath(pathname: string): Realm {
   return realmSchema.catch("poe1").parse(pathname.split("/")[1]);
 }
 
+type StartSwitch = { readonly startSwitch: TransitionStartFunction };
+
 /** The wordmark, the Realm's pages and the Realm switch, across the top of every page; a Realm switch navigates inside `startSwitch`. */
-export function Navbar(props: { startSwitch: TransitionStartFunction }) {
+export function Navbar({ startSwitch }: StartSwitch) {
   // The path of an address under no known Realm is only read at request time, so the bar alone is prerendered there.
   return (
     <header className="navbar">
       <Suspense>
-        <NavbarContent startSwitch={props.startSwitch} />
+        <NavbarAtPath startSwitch={startSwitch} />
       </Suspense>
     </header>
   );
 }
 
-function NavbarContent({
-  startSwitch,
-}: {
-  startSwitch: TransitionStartFunction;
-}) {
-  const router = useRouter();
+/** The query is only read at request time, so the prerendered navbar stands at the path's defaults until it arrives. */
+function NavbarAtPath({ startSwitch }: StartSwitch) {
   const pathname = usePathname();
-  const realm = realmAtPath(pathname);
-  const current = pageAtPath({ pathname })?.page;
+  return (
+    <Suspense
+      fallback={
+        <NavbarRow pathname={pathname} params={{}} startSwitch={startSwitch} />
+      }
+    >
+      <NavbarAtAddress pathname={pathname} startSwitch={startSwitch} />
+    </Suspense>
+  );
+}
 
+function NavbarAtAddress(props: StartSwitch & { pathname: string }) {
+  const search = useSearchParams();
+  const params: AddressParams = Object.fromEntries(
+    [...new Set(search.keys())].map((key) => [key, search.getAll(key)]),
+  );
+  return <NavbarRow {...props} params={params} />;
+}
+
+function NavbarRow({
+  pathname,
+  params,
+  startSwitch,
+}: StartSwitch & { pathname: string; params: AddressParams }) {
+  const router = useRouter();
+  const realm = realmAtPath(pathname);
+  const page = pageAtPath({ pathname })?.page;
   const [shownRealm, showRealm] = useOptimistic(realm);
+  const current =
+    page === undefined
+      ? undefined
+      : samePageIn({ realm: shownRealm, page }).page;
 
   const switchRealm = (next: Realm) =>
     startSwitch(() => {
       showRealm(next);
+      const { base, upTo, lowVolume } = readAddress(params);
       router.push(
-        realmPagePath(samePageIn({ realm: next, page: current ?? "exchange" })),
+        realmSwitchHref({
+          from: samePageIn({ realm, page: page ?? "exchange" }),
+          to: next,
+          address: { base, upTo, lowVolume },
+        }),
         { scroll: false },
       );
     });
@@ -63,13 +99,13 @@ function NavbarContent({
     <div className="navbar-row">
       <Link
         className="wordmark"
-        href={realmPagePath({ realm, page: "exchange" })}
+        href={realmPagePath({ realm: shownRealm, page: "exchange" })}
       >
         Trading Exile
       </Link>
       <nav aria-label="Pages">
         <ul className="navbar-pages">
-          {realmPages({ realm }).map((ref) => (
+          {realmPages({ realm: shownRealm }).map((ref) => (
             <li key={ref.page}>
               <Link
                 className="navbar-page"
