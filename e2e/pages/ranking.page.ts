@@ -36,6 +36,8 @@ export class RankingPage {
   readonly controls: Locator;
   /** The navbar across the top of every page, the banner landmark holding the pages and the Realm switch. */
   readonly navbar: Locator;
+  /** Everything under the navbar, the element around the `main` landmark that carries the busy state of a Realm switch; it has no role, so it is reached by that state. */
+  readonly underNavbar: Locator;
   readonly typeSelect: Locator;
   readonly upToDay: Locator;
   readonly lowVolumeSwitch: Locator;
@@ -73,6 +75,9 @@ export class RankingPage {
       .getByRole("main")
       .getByRole("heading", { level: 1, name: "Exchange", exact: true });
     this.navbar = page.getByRole("banner");
+    this.underNavbar = page
+      .locator("[aria-busy]")
+      .filter({ has: page.getByRole("main") });
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
     this.upToDay = this.controls.getByRole("spinbutton", { name: "Up to day" });

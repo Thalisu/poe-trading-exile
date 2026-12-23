@@ -1,10 +1,11 @@
 import type { Page, Request } from "@playwright/test";
 
+import { isPageRequest } from "./page-requests";
+
 /**
  * Whether `request` asks for data: any request to an `/api/` path, and any fetch, XHR or event stream to any origin, except
- * Next's own plumbing: `/_next/` assets and HMR, the `/__nextjs` dev endpoints, and React Server Component requests (the
- * `rsc` header or the `_rsc` parameter the App Router puts on navigations and prefetches). Images, scripts, styles and
- * fonts are never data, so artwork from the PoE CDN is not counted.
+ * Next's own plumbing: `/_next/` assets and HMR, the `/__nextjs` dev endpoints, and the App Router's requests for a page
+ * (see `isPageRequest`). Images, scripts, styles and fonts are never data, so artwork from the PoE CDN is not counted.
  */
 function isDataRequest(request: Request): boolean {
   const url = new URL(request.url());
@@ -16,9 +17,7 @@ function isDataRequest(request: Request): boolean {
     url.pathname.startsWith("/__nextjs")
   )
     return false;
-  return (
-    request.headers()["rsc"] === undefined && !url.searchParams.has("_rsc")
-  );
+  return !isPageRequest(request);
 }
 
 /**

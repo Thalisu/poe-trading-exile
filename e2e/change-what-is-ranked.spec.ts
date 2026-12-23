@@ -7,6 +7,8 @@ import {
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { Navbar } from "./pages/navbar.page";
+import { holdPageRequest } from "./pages/page-requests";
 import { RankingPage } from "./pages/ranking.page";
 
 test("switching the Realm to PoE 2 resets the Leagues to its current and previous ones ranked by the current one, lists its types and ranks its items", async ({
@@ -221,6 +223,61 @@ test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past 
       await expect(ranking.selectedRows).toHaveCount(0);
     },
   );
+});
+
+test("pressing \"PoE 2\" selects it at once and shows PoE 1's page as busy until PoE 2's page arrives", async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(dayZero),
+      histories: oneRiserOneFaller,
+    }),
+  );
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+  await ranking.goto({ leagues: [league.name], rankBy: league.name });
+  const poe2Page = await holdPageRequest(page, "/poe2");
+
+  await ranking.segment("Realm", "PoE 2").click();
+
+  await poe2Page.untilAsked();
+  await navbar.expectRealmSelected("PoE 2");
+  await expect(
+    ranking.underNavbar,
+    "the page is announced as busy while PoE 2's is on its way",
+  ).toHaveAttribute("aria-busy", "true");
+  await expect(
+    ranking.underNavbar,
+    "the page is dimmed while PoE 2's is on its way",
+  ).not.toHaveCSS("opacity", "1");
+  await expect(
+    ranking.controls,
+    "PoE 1's ranking controls stay on screen while PoE 2's page is on its way",
+  ).toBeVisible();
+  ranking.expectAddressOnExchangePage(
+    "poe1",
+    "pressing PoE 2 with its page still on its way",
+  );
+
+  poe2Page.release();
+
+  await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+  await expect(
+    ranking.underNavbar,
+    "the page is no longer announced as busy once PoE 2's has arrived",
+  ).toHaveAttribute("aria-busy", "false");
+  await expect(
+    ranking.underNavbar,
+    "the page is no longer dimmed once PoE 2's has arrived",
+  ).toHaveCSS("opacity", "1");
+  await navbar.expectRealmSelected("PoE 2");
 });
 
 test("picking Chaos as Base currency recomputes every Change and sparkline in chaos and re-sorts the Risers and the Fallers", async ({
