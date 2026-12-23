@@ -59,7 +59,7 @@ test("PoE 2's Cards address says PoE 2 has no divination cards, under the navbar
   }
 });
 
-test("any other unknown address, under an unknown Realm or under either known one, says the page is not found, with no divination-card reason and no ranking", async ({
+test("any other unknown address, under an unknown Realm or under either known one, says the page is not found, with no divination-card reason and no ranking, under the navbar with PoE 1 selected, its pages listed and none marked, and its link opens PoE 1's Exchange page", async ({
   page,
   seedLeague,
 }) => {
@@ -79,6 +79,7 @@ test("any other unknown address, under an unknown Realm or under either known on
   );
   const notFound = new NotFoundPage(page);
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
 
   for (const address of [
     "/poe3",
@@ -86,25 +87,53 @@ test("any other unknown address, under an unknown Realm or under either known on
     "/poe1/unknown",
     "/poe2/unknown",
   ]) {
-    await page.goto(address);
+    await test.step(address, async () => {
+      await page.goto(address);
 
-    await expect(
-      notFound.reason,
-      `${address} says the page is not found`,
-    ).toHaveText("Page not found.");
-    await expect(
-      page.getByText("PoE 2 has no divination cards."),
-      `${address} does not give the divination-card reason`,
-    ).toHaveCount(0);
-    await expect(
-      ranking.controls,
-      `${address} shows no ranking controls`,
-    ).toHaveCount(0);
-    for (const title of ["Risers", "Fallers"] as const) {
       await expect(
-        ranking.table(title),
-        `${address} shows no ${title} table`,
+        notFound.reason,
+        `${address} says the page is not found`,
+      ).toHaveText("Page not found.");
+      await expect(
+        page.getByText("PoE 2 has no divination cards."),
+        `${address} does not give the divination-card reason`,
       ).toHaveCount(0);
-    }
+      await expect(
+        ranking.controls,
+        `${address} shows no ranking controls`,
+      ).toHaveCount(0);
+      for (const title of ["Risers", "Fallers"] as const) {
+        await expect(
+          ranking.table(title),
+          `${address} shows no ${title} table`,
+        ).toHaveCount(0);
+      }
+
+      await ranking.layout.expectUnderNavbar(
+        notFound.reason,
+        "the reason the address opens no page",
+      );
+      await expect(
+        navbar.pageLinks,
+        `the navbar on ${address} lists PoE 1's pages`,
+      ).toHaveText(["Exchange", "Stash", "Cards"]);
+      await navbar.expectRealmSelected("PoE 1");
+      // The navbar takes the page from the address again in the browser, so a mark it added there would only land once hydrated.
+      await ranking.untilInteractive();
+      await navbar.expectNoCurrentPage();
+
+      await notFound.exchangeLink("PoE 1").click();
+
+      await expect(
+        ranking.heading,
+        `the link on ${address} opens an Exchange page`,
+      ).toBeVisible();
+      await expect(
+        page,
+        `the link on ${address} opens PoE 1's Exchange page`,
+      ).toHaveURL((url) => url.pathname === "/poe1");
+      await navbar.expectRealmSelected("PoE 1");
+      await navbar.expectCurrentPage("Exchange");
+    });
   }
 });
