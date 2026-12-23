@@ -36,7 +36,12 @@ const stashProgressSchema = z.discriminatedUnion("kind", [
     done: z.number().int().nonnegative(),
     total: z.number().int().positive(),
   }),
+  /** `ms` counts since the last full pass ended. */
+  z.object({ kind: z.literal("synced"), ms: z.number().nonnegative() }),
 ]);
+
+/** How far a League's Stash is captured. */
+export type StashItems = z.infer<typeof stashProgressSchema>;
 
 const historyStartSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("waiting-for-day-zero") }),

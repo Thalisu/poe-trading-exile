@@ -25,7 +25,12 @@ export function startOf(
   return { kind: "known", corePair, dayZero };
 }
 
-function stashOf(settled: number | null, total: number | null): StashProgress {
+function stashOf(
+  settled: number | null,
+  total: number | null,
+  lastCompletedAt: Date | null,
+): StashProgress {
+  if (lastCompletedAt !== null) return { kind: "synced", lastCompletedAt };
   if (settled === null || total === null) return { kind: "unread" };
   return { kind: "filling", done: settled, total };
 }
@@ -47,6 +52,7 @@ export async function queryLeagueReports(
       lastLeagueDay: number;
       stashSettled: number | null;
       stashTotal: number | null;
+      stashLastCompletedAt: Date | null;
     }[]
   >`
     select l.name, l.standing, l.data_changed_at as "changedAt",
@@ -55,7 +61,8 @@ export async function queryLeagueReports(
       coalesce(l.last_day - l.day_zero, 0)::int as "lastLeagueDay",
       count(i.item_id) filter (where i.history_synced_at is not null)::int as synced,
       count(i.item_id)::int as found,
-      p.settled as "stashSettled", p.total as "stashTotal"
+      p.settled as "stashSettled", p.total as "stashTotal",
+      p.last_completed_at as "stashLastCompletedAt"
     from leagues l
     left join items i on i.realm = l.realm and i.league = l.name and i.listed
     left join stash_passes p on p.realm = l.realm and p.league = l.name
@@ -76,6 +83,7 @@ export async function queryLeagueReports(
       lastLeagueDay,
       stashSettled,
       stashTotal,
+      stashLastCompletedAt,
     }) => ({
       league: { realm, name },
       standing,
@@ -84,7 +92,7 @@ export async function queryLeagueReports(
         changedAt === null ? { kind: "never" } : { kind: "at", at: changedAt },
       start: startOf(corePrimary, coreSecondary, dayZero),
       lastLeagueDay: leagueDay(lastLeagueDay),
-      stash: stashOf(stashSettled, stashTotal),
+      stash: stashOf(stashSettled, stashTotal, stashLastCompletedAt),
     }),
   );
 }

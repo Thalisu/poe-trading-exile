@@ -10,6 +10,7 @@ import {
   type LeagueItems,
   type Leagues,
   type NewerData,
+  type StashItems,
 } from "./contract";
 
 export type SyncStatus = {
@@ -30,6 +31,23 @@ function itemsOf({ synced, found }: LeagueReport["items"]): LeagueItems {
   if (found === 0) return { kind: "unread" };
   if (synced === found) return { kind: "synced", total: found };
   return { kind: "filling", done: synced, total: found };
+}
+
+function stashOf(stash: LeagueReport["stash"], now: number): StashItems {
+  switch (stash.kind) {
+    case "unread":
+    case "filling":
+      return stash;
+    case "synced":
+      return {
+        kind: "synced",
+        ms: Math.max(0, now - stash.lastCompletedAt.getTime()),
+      };
+    default: {
+      const _exhaustive: never = stash;
+      return _exhaustive;
+    }
+  }
 }
 
 function historyOf({ kind }: LeagueReport["start"]): HistoryStart {
@@ -66,7 +84,7 @@ export async function readSyncStatus(args: {
     league: report.league.name,
     standing: report.standing,
     items: itemsOf(report.items),
-    stash: report.stash,
+    stash: stashOf(report.stash, now),
     history: historyOf(report.start),
     age: ageOf(report, now),
   }));

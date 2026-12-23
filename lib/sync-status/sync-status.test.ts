@@ -12,6 +12,7 @@ import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
 import { REFRESH_INTERVAL_MS, syncRealms } from "@/lib/sync/sync-realms";
 import { syncStash } from "@/lib/sync/sync-stash";
+import { STASH_REFRESH_INTERVAL_MS } from "@/lib/sync/stash-turns";
 import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
 import { connectStashStore } from "@/lib/store/stash-store";
@@ -469,6 +470,99 @@ test("a poll during a league's first Stash pass answers its Stash items synced o
         total: firstTypeItems.length + laterTypeItems.length,
       },
       Mirage: { kind: "unread" },
+    });
+  } finally {
+    await reader.close();
+    await stashStore.close();
+    await store.close();
+  }
+});
+
+test("a poll answers a league that finished a full Stash pass as synced with the time on the clock since that pass ended, and still does while its next pass runs", async () => {
+  const realm: Realm = "poe1";
+  const listedType = "ClusterJewel";
+  const listed = leagueStashEconomy(realm, [listedType]);
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: {
+        economyLeagues: [indexStateLeague(realm, "Covens")],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: { Covens: leagueEconomy(realm, REALM_TYPES[realm]) },
+      stash: {
+        Covens: {
+          ...Object.fromEntries(
+            STASH_TYPES[realm].map((type) => [
+              type,
+              { overview: stashOverview(realm, []) },
+            ]),
+          ),
+          ...listed,
+        },
+      },
+    },
+  };
+
+  const clock = fakeClock();
+  const { fetch } = fakePoeNinjaFetch({ scenario, clock });
+  const { fetch: fetchCutMidPass } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({
+        league: "Covens",
+        type: listedType,
+        itemId: String(listed[listedType].overview.lines[1].id),
+      }),
+    ],
+  });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const stashStore = connectStashStore({
+    databaseUrl: localSupabaseDatabaseUrl,
+  });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  const pollStash = async () => {
+    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const response = await respondSyncStatus({
+      request: new Request(
+        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+      ),
+      reader,
+      clock,
+    });
+    expect(response.status).toBe(200);
+    const answer = syncStatusAnswerSchema.parse(await response.json());
+    if (answer.leagues.kind !== "some")
+      throw new Error(`expected leagues, got ${answer.leagues.kind}`);
+    return Object.fromEntries(
+      answer.leagues.leagues.map((entry) => [entry.league, entry.stash]),
+    );
+  };
+  try {
+    await syncRealms({ realms: [realm], fetch, clock, store });
+    const firstPassStartedAt = clock.now();
+    await syncStash({ realms: [realm], fetch, clock, store: stashStore });
+    const firstPassEndedAt = clock.now();
+    expect(firstPassEndedAt).toBeGreaterThan(firstPassStartedAt);
+
+    await clock.sleep(5 * 60 * 60_000);
+    expect(await pollStash()).toEqual({
+      Covens: { kind: "synced", ms: clock.now() - firstPassEndedAt },
+    });
+
+    await clock.sleep(STASH_REFRESH_INTERVAL_MS);
+    await expect(
+      syncStash({
+        realms: [realm],
+        fetch: fetchCutMidPass,
+        clock,
+        store: stashStore,
+      }),
+    ).rejects.toThrow(PoeNinjaError);
+
+    expect(await pollStash()).toEqual({
+      Covens: { kind: "synced", ms: clock.now() - firstPassEndedAt },
     });
   } finally {
     await reader.close();

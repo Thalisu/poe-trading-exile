@@ -42,13 +42,15 @@ export type LeagueProgress = {
     { readonly kind: "never" } | { readonly kind: "at"; readonly at: Date };
 };
 
+/** `filling` covers the first full pass only; `synced` holds from its end on, a later pass included. */
 export type StashProgress =
   | { readonly kind: "unread" }
   | {
       readonly kind: "filling";
       readonly done: number;
       readonly total: number;
-    };
+    }
+  | { readonly kind: "synced"; readonly lastCompletedAt: Date };
 
 /** A League's progress, its start and its Stash pass, as one read. */
 export type LeagueReport = LeagueProgress &
