@@ -14,11 +14,10 @@ export type ExpectedRow = {
   readonly lowVolume?: boolean;
 };
 
-/** Every choice of the ranking controls and the ranking they draw, as `expectSelection` reads them back. */
-export type ExpectedSelection = {
+/** The choices the Exchange and the Stash controls share and the ranking they draw, as `expectSharedSelection` reads them back. */
+export type ExpectedSharedSelection = {
   readonly base: string;
   readonly upToDay: number;
-  readonly lowVolumeShown: boolean;
   readonly rankBy: string;
   /** Every League checked in the Leagues picker, and no other. */
   readonly leagues: readonly string[];
@@ -27,6 +26,11 @@ export type ExpectedSelection = {
   /** The full lists of rows matching `itemsMatching`, in rank order. */
   readonly risers: readonly ExpectedRow[];
   readonly fallers: readonly ExpectedRow[];
+};
+
+/** Every choice of the Exchange page's ranking controls and the ranking they draw, as `expectSelection` reads them back. */
+export type ExpectedSelection = ExpectedSharedSelection & {
+  readonly lowVolumeShown: boolean;
 };
 
 /** The ranking screen, PoE 1's Exchange page at `/poe1`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
@@ -299,11 +303,18 @@ export class RankingPage {
    * tables rank `expected`'s rows with their Changes over the Window it sets. Opens and closes the Leagues picker on the way.
    */
   async expectSelection(expected: ExpectedSelection): Promise<void> {
-    await expect(this.segment("Base currency", expected.base)).toBeChecked();
-    await expect(this.upToDay).toHaveValue(String(expected.upToDay));
     await expect(this.lowVolumeSwitch).toBeChecked({
       checked: expected.lowVolumeShown,
     });
+    await this.expectSharedSelection(expected);
+  }
+
+  /** `expectSelection` without Show low volume, which only the Exchange page has, so it holds on the Stash page too. */
+  async expectSharedSelection(
+    expected: ExpectedSharedSelection,
+  ): Promise<void> {
+    await expect(this.segment("Base currency", expected.base)).toBeChecked();
+    await expect(this.upToDay).toHaveValue(String(expected.upToDay));
     await expect(this.activeRankByTab()).toHaveAccessibleName(expected.rankBy);
     const leagues = await this.openLeagues();
     for (const league of expected.leagues) {
