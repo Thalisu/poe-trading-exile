@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useOptimistic, type TransitionStartFunction } from "react";
+import {
+  Suspense,
+  useEffect,
+  useOptimistic,
+  useRef,
+  type TransitionStartFunction,
+} from "react";
 import { realmSchema, type Realm } from "@/lib/economy/types";
 import {
   readAddress,
@@ -33,6 +39,47 @@ function realmAtPath(pathname: string): Realm {
 }
 
 type StartSwitch = { readonly startSwitch: TransitionStartFunction };
+
+/** The address keys one ranking control writes, with what it shows for them. */
+function shownBy(control: Element): AddressParams {
+  if (control instanceof HTMLSelectElement) return { type: control.value };
+  if (!(control instanceof HTMLInputElement)) return {};
+  if (control.type === "number") return { upTo: control.value };
+  if (control.type === "radio")
+    return control.checked ? { base: control.value } : {};
+  if (control.getAttribute("role") !== "switch") return {};
+  const floor = control.checked ? "shown" : "hidden";
+  // Both pages' floor keys: a Realm switch carries only the one of the page it is pressed from.
+  return { lowVolume: floor, fewListings: floor };
+}
+
+/**
+ * Reads what the trader changed in the ranking controls while its page is still on its way, which `address` does not hold
+ * yet. Only touched controls are read: an untouched one shows a default or a bounded value the address never asked for.
+ */
+function useChangeOnItsWay(address: string): () => AddressParams {
+  const touched = useRef(new Set<Element>());
+  useEffect(() => {
+    const touch = ({ target }: Event) => {
+      if (target instanceof Element) touched.current.add(target);
+    };
+    document.addEventListener("input", touch);
+    return () => document.removeEventListener("input", touch);
+  }, []);
+  useEffect(() => {
+    // The focused field may hold a value it has not committed yet, so an earlier change's arrival keeps it.
+    for (const control of touched.current)
+      if (control !== document.activeElement) touched.current.delete(control);
+  }, [address]);
+  return () => {
+    const busy = document.querySelector('.controls[aria-busy="true"]');
+    return Object.fromEntries(
+      [...touched.current]
+        .filter((control) => busy?.contains(control))
+        .flatMap((control) => Object.entries(shownBy(control))),
+    );
+  };
+}
 
 /** The wordmark, the Realm's pages and the Realm switch, across the top of every page; a Realm switch navigates inside `startSwitch`. */
 export function Navbar({ startSwitch }: StartSwitch) {
@@ -77,6 +124,7 @@ function NavbarRow({
   const realm = realmAtPath(pathname);
   const page = pageAtPath({ pathname })?.page;
   const [shownRealm, showRealm] = useOptimistic(realm);
+  const changeOnItsWay = useChangeOnItsWay(JSON.stringify([pathname, params]));
   const current =
     page === undefined
       ? undefined
@@ -85,18 +133,20 @@ function NavbarRow({
   const links = navbarLinks({ realm: shownRealm, params });
   const home = links.find(({ ref }) => ref.page === "exchange");
 
-  const switchRealm = (next: Realm) =>
+  const switchRealm = (next: Realm) => {
+    const address = readAddress({ ...params, ...changeOnItsWay() });
     startSwitch(() => {
       showRealm(next);
       router.push(
         realmSwitchHref({
           from: samePageIn({ realm, page: page ?? "exchange" }),
           to: next,
-          address: readAddress(params),
+          address,
         }),
         { scroll: false },
       );
     });
+  };
 
   return (
     <div className="navbar-row">
