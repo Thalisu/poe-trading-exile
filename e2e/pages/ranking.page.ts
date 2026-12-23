@@ -31,6 +31,8 @@ export type ExpectedSelection = {
 
 /** The ranking screen, PoE 1's Exchange page at `/poe1`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
 export class RankingPage {
+  /** The Exchange page's own title, the level-1 heading "Exchange" in the `main` landmark, shown whatever Leagues are stored. */
+  readonly heading: Locator;
   readonly controls: Locator;
   /** The navbar across the top of every page, the banner landmark holding the pages and the Realm switch. */
   readonly navbar: Locator;
@@ -67,6 +69,9 @@ export class RankingPage {
     this.noLeagueSelected = page
       .getByText("Select a league to see its ranking.", { exact: true })
       .filter({ visible: true });
+    this.heading = page
+      .getByRole("main")
+      .getByRole("heading", { level: 1, name: "Exchange", exact: true });
     this.navbar = page.getByRole("banner");
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
