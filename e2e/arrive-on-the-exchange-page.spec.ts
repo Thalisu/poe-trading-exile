@@ -346,3 +346,51 @@ test("each Realm's Exchange page names the site once, in the navbar, with no mas
     ).toHaveCount(1);
   }
 });
+
+test("each Realm's ranking controls offer Base currency, Type, Leagues, Window and Show low volume, and leave the Realm to the navbar", async ({
+  page,
+}) => {
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+
+  for (const realm of ["poe1", "poe2"] as const) {
+    const address = realmPagePath({ realm, page: "exchange" });
+    await page.goto(address);
+
+    await expect(
+      ranking.segment("Base currency", "Divine"),
+      `${address} offers a Base currency`,
+    ).toBeVisible();
+    await expect(ranking.typeSelect, `${address} offers a Type`).toBeVisible();
+    await expect(
+      ranking.upToDay,
+      `${address} offers the Window's last day`,
+    ).toBeVisible();
+    await expect(
+      ranking.upToDay,
+      `${address} labels the "Up to day" field as the Window`,
+    ).toHaveAccessibleName(/^Window\b/);
+    await expect(
+      ranking.lowVolumeSwitch,
+      `${address} offers "Show low volume"`,
+    ).toBeVisible();
+    await expect(
+      await ranking.openLeagues(),
+      `${address} offers the Leagues`,
+    ).toBeVisible();
+
+    await expect(
+      navbar.realmSwitch,
+      `${address} offers the Realm in the navbar`,
+    ).toBeVisible();
+    // By name and by text, so a Realm control of another shape, such as a select, is caught too.
+    await expect(
+      ranking.controls.getByRole("group", { name: "Realm", exact: true }),
+      `${address} has no Realm group among the ranking controls`,
+    ).toHaveCount(0);
+    await expect(
+      ranking.controls.getByText(/^(Realm|PoE [12])$/i),
+      `${address} names no Realm among the ranking controls`,
+    ).toHaveCount(0);
+  }
+});
