@@ -128,3 +128,56 @@ test("reads a Stash address with no selections as the Realm's first stash type, 
     await store.close();
   }
 });
+
+test('reads the stash type, Leagues, "Rank by" League, League day N and few-listings switch a Stash address names, taking the Realm\'s first stash type for a type the Realm does not have', async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store, {
+      days: { poe1: { Covens: 8, Mirage: 12, Affliction: 20 } },
+    });
+
+    const typeReadFor = async (realm: "poe1" | "poe2", type: string) => {
+      const { query } = await readStashSelection({
+        reader,
+        realm,
+        params: { type },
+      });
+      return query.type;
+    };
+    const { query: named } = await readStashSelection({
+      reader,
+      realm: "poe1",
+      params: {
+        type: "UniqueArmour",
+        league: ["Covens", "Affliction"],
+        rankBy: "Affliction",
+        upTo: "5",
+        fewListings: "shown",
+      },
+    });
+
+    expect({
+      named: {
+        type: named.type,
+        leagues: named.leagues,
+        upTo: named.upTo,
+        fewListings: named.fewListings,
+      },
+      exchangeTypeInPoe1: await typeReadFor("poe1", "Currency"),
+      poe1TypeInPoe2: await typeReadFor("poe2", "UniqueWeapon"),
+    }).toEqual({
+      named: {
+        type: "UniqueArmour",
+        leagues: { kind: "some", rankBy: "Affliction", others: ["Covens"] },
+        upTo: 5,
+        fewListings: "shown",
+      },
+      exchangeTypeInPoe1: "UniqueWeapon",
+      poe1TypeInPoe2: "UniqueWeapons",
+    });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});

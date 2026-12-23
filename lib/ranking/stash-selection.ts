@@ -29,9 +29,9 @@ export async function readStashSelection({
     query: {
       realm,
       base: address.base,
-      type: types[0],
+      type: types.find((type) => type === address.type) ?? types[0],
       ...resolved.query,
-      fewListings: "hidden",
+      fewListings: address.fewListings,
       listingFloor: LISTING_FLOOR,
     },
     types,

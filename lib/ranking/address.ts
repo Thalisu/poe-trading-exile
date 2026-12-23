@@ -44,6 +44,10 @@ const addressSchema = z.object({
       .catch(DEFAULT_UP_TO),
   ),
   lowVolume: z.preprocess(firstOf, z.enum(["hidden", "shown"]).catch("hidden")),
+  fewListings: z.preprocess(
+    firstOf,
+    z.enum(["hidden", "shown"]).catch("hidden"),
+  ),
   item: z.preprocess(firstOf, z.string().min(1).optional().catch(undefined)),
 });
 
