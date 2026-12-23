@@ -961,3 +961,87 @@ test("an ended League whose Stash pass is complete is never requested again, whi
 
   expect(stashRequests(lastRun)).toEqual([]);
 }, 60_000);
+
+test.each<{
+  realm: Realm;
+  pair: string;
+  name: string;
+  missingType: string;
+}>([
+  {
+    realm: "poe1",
+    pair: "chaos",
+    name: "Covens",
+    missingType: "UniqueArmour",
+  },
+  {
+    realm: "poe2",
+    pair: "divine",
+    name: "Runes of Aldur",
+    missingType: "UniqueArmours",
+  },
+])(
+  "a $realm League with a listed Stash item whose history poe.ninja answers 404 still finishes its first Stash pass, with every other item's history stored",
+  async ({ realm, pair, name, missingType }) => {
+    const lastDay = "2026-12-05";
+    const missingItemId = "2002";
+    const listed = leagueStashEconomy(realm, STASH_TYPES[realm], {
+      extraItemsByType: {
+        [missingType]: [{ id: 90001, name: "Fourth Armour" }],
+      },
+    });
+    const { overview, histories = {} } = listed[missingType];
+    expect(overview.lines.map(({ id }) => String(id))).toContain(missingItemId);
+    const stash: Record<string, StashTypeEconomy> = {
+      ...listed,
+      [missingType]: {
+        overview,
+        histories: Object.fromEntries(
+          Object.entries(histories).filter(
+            ([itemId]) => itemId !== missingItemId,
+          ),
+        ),
+      },
+    };
+
+    await syncExchangeThenStash({
+      realm,
+      scenario: {
+        [realm]: {
+          indexState: {
+            economyLeagues: [indexStateLeague(realm, name)],
+            oldEconomyLeagues: [],
+            buildLeagues: [],
+          },
+          economies: {
+            [name]: leagueEconomy(realm, REALM_TYPES[realm], {
+              firstDay: "2026-12-03",
+              days: 3,
+            }),
+          },
+          stash: { [name]: stash },
+        },
+      },
+      at: `${lastDay}T12:00:00Z`,
+    });
+
+    const stored = await storedStashHistory({ realm, name });
+    expect(stored.sort(byHistoryKey)).toEqual(
+      servedStashHistory(stash, { pair, countedFrom: lastDay }).sort(
+        byHistoryKey,
+      ),
+    );
+    const store = connectStashStore({ databaseUrl: localSupabaseDatabaseUrl });
+    try {
+      const states = await store.stashStates({ realms: [realm] });
+      expect(
+        states.map(({ league, pass }) => ({
+          name: league.name,
+          pass: pass.kind,
+        })),
+      ).toEqual([{ name, pass: "complete" }]);
+    } finally {
+      await store.close();
+    }
+  },
+);

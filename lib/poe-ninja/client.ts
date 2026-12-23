@@ -63,6 +63,15 @@ export class PoeNinjaError extends Error {
   }
 }
 
+/** Whether `error` is poe.ninja answering 404. */
+export function isMissing(error: unknown): boolean {
+  return (
+    error instanceof PoeNinjaError &&
+    error.failure.kind === "http" &&
+    error.failure.status === 404
+  );
+}
+
 /** The validator poe.ninja names an answer with in its `ETag` header. */
 export type Etag = Brand<string, "Etag">;
 
@@ -73,6 +82,10 @@ export type Etag = Brand<string, "Etag">;
 export type Conditional<T> =
   | { readonly kind: "fresh"; readonly value: T; readonly etag: Etag | null }
   | { readonly kind: "unchanged" };
+
+/** `missing`: poe.ninja lists the item but answers 404 for its history. */
+export type StashHistoryAnswer =
+  Conditional<readonly StashPoint[]> | { readonly kind: "missing" };
 
 /**
  * Each call takes the `etag` stored for an answer to its URL, or null when none is stored; a non-null
@@ -108,7 +121,7 @@ export type PoeNinjaClient = {
     /** The last day of an ended League, which its history counts its days back from; null for a current League. */
     lastDay: IsoDay | null;
     etag: Etag | null;
-  }): Promise<Conditional<readonly StashPoint[]>>;
+  }): Promise<StashHistoryAnswer>;
 };
 
 const REQUEST_INTERVAL_MS = 1000;
@@ -283,7 +296,10 @@ export function createPoeNinjaClient(deps: {
           return stashHistorySchema({ countedFrom });
         },
         etag,
-      );
+      ).catch((error: unknown): StashHistoryAnswer => {
+        if (isMissing(error)) return { kind: "missing" };
+        throw error;
+      });
     },
   };
 }

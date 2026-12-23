@@ -57,6 +57,10 @@ export type PendingStashType = {
 /** A day's rate and listing count, and the currency the rate is against. */
 export type PricedStashPoint = StashPoint & { readonly pair: ItemId };
 
+/** An item's history answer once priced; `missing` is a 404. */
+export type PricedStashAnswer =
+  Conditional<readonly PricedStashPoint[]> | { readonly kind: "missing" };
+
 export type StashStore = {
   /** Every stored League of the Realms, one without a pass included. */
   stashStates(args: {
@@ -86,12 +90,12 @@ export type StashStore = {
     type: StashType;
     currencies: ReadonlyMap<IsoDay, ItemId>;
   }): Promise<void>;
-  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` settles the item and leaves its history as stored. */
+  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` and `missing` settle the item and leave its history as stored. */
   recordStashItem(args: {
     league: LeagueRef;
     type: StashType;
     itemId: StashItemId;
-    answer: Conditional<readonly PricedStashPoint[]>;
+    answer: PricedStashAnswer;
     at: Date;
   }): Promise<void>;
   completeStashPass(args: { league: LeagueRef; at: Date }): Promise<void>;

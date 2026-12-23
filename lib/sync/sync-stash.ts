@@ -11,13 +11,13 @@ import type {
 } from "@/lib/economy/types";
 import {
   createPoeNinjaClient,
-  type Conditional,
   type Etag,
   type Fetch,
+  type StashHistoryAnswer,
 } from "@/lib/poe-ninja/client";
 import type {
   PendingStashType,
-  PricedStashPoint,
+  PricedStashAnswer,
   StashListing,
   StashStore,
 } from "@/lib/store/stash-contract";
@@ -38,14 +38,11 @@ function sampleOf<T>(items: readonly T[]): readonly T[] {
 type ReadHistory = (args: {
   itemId: StashItemId;
   etag: Etag | null;
-}) => Promise<Conditional<readonly StashPoint[]>>;
+}) => Promise<StashHistoryAnswer>;
 
 type TypeCurrencies = {
   /** Answers already read to settle the currencies, not to be asked for again. */
-  readonly answers: ReadonlyMap<
-    StashItemId,
-    Conditional<readonly StashPoint[]>
-  >;
+  readonly answers: ReadonlyMap<StashItemId, StashHistoryAnswer>;
   readonly currencies: ReadonlyMap<IsoDay, ItemId>;
 };
 
@@ -55,7 +52,7 @@ async function sampledCurrencies(args: {
   readHistory: ReadHistory;
 }): Promise<TypeCurrencies> {
   const { pending, divinePerExalted, readHistory } = args;
-  const answers = new Map<StashItemId, Conditional<readonly StashPoint[]>>();
+  const answers = new Map<StashItemId, StashHistoryAnswer>();
   const histories: (readonly StashPoint[])[] = [];
   for (const { itemId } of sampleOf(pending.items)) {
     // An "unchanged" answer would show no prices.
@@ -94,10 +91,10 @@ async function passCurrencies(args: {
 
 /** `answer` with each point priced; dropping a point drops the etag, so no later "unchanged" stands for a day never stored. */
 function pricedAnswer(
-  answer: Conditional<readonly StashPoint[]>,
+  answer: StashHistoryAnswer,
   currencyOn: (day: IsoDay) => ItemId | undefined,
-): Conditional<readonly PricedStashPoint[]> {
-  if (answer.kind === "unchanged") return answer;
+): PricedStashAnswer {
+  if (answer.kind !== "fresh") return answer;
   const value = answer.value.flatMap((point) => {
     const pair = currencyOn(point.day);
     return pair === undefined ? [] : [{ ...point, pair }];
@@ -157,7 +154,8 @@ async function syncStashType(args: {
  * type's pending items is read first, without etags, to settle the currency of each day, once per pass: a resumed
  * pass prices against the stored ones. A day left
  * unsettled is not recorded, and its item is recorded without an etag, so its next pass reads the whole history again.
- * Any failed request rejects and ends the run.
+ * A 404 to an item's history settles that item with nothing recorded, and its next pass asks again; any
+ * other failed request rejects and ends the run.
  */
 export async function syncStash(args: {
   realms: readonly Realm[];
