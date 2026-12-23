@@ -244,6 +244,19 @@ export async function settleStashItems({
   });
 }
 
+/** Ends the League's running Stash pass at `at`, through the store, as a sync run does once no item is left to settle. */
+export async function completeStashPass({
+  seed,
+  at,
+}: {
+  seed: LeagueSeed;
+  at: Date;
+}): Promise<void> {
+  await withStashStore((store) =>
+    store.completeStashPass({ league: leagueRef(seed), at }),
+  );
+}
+
 /** Removes every League of the Realm and every row that references them, leaving the Realm with nothing synced. */
 async function deleteRealmLeagues(realm: LeagueSeed["realm"]): Promise<void> {
   await localDatabase().begin(async (tx) => {

@@ -1,4 +1,8 @@
-import { settleStashItems, startStashPass } from "./backend/leagues";
+import {
+  completeStashPass,
+  settleStashItems,
+  startStashPass,
+} from "./backend/leagues";
 import { dayZeros } from "./data/day-zero";
 import { daily, known, leagueWithItems } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
@@ -728,4 +732,84 @@ test('a League on its first Stash pass reads the pass\'s own "2/3 items synced" 
     "the trader is told the ranking is partial",
   ).toBeVisible();
   await ranking.layout.expectAboveTables(incomplete);
+});
+
+test('current Leagues past their first full Stash pass read how long ago that pass ended on their "Rank by" tabs, "Updated 5 h ago" and "Updated 2 d ago", whatever the age of their Exchange data, and neither is called incomplete, though one is already on its next pass', async ({
+  page,
+  seedLeague,
+}) => {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
+  const [settledDay, refreshingDay] = dayZeros(2);
+  const exchange = {
+    realm: "poe1",
+    standing: "current",
+    listed: 1,
+    synced: 1,
+    histories: [daily([1, 1, 1, 1])],
+  } as const;
+  const settled = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      start: known(settledDay),
+      dataChangedAt: hoursAgo(9.5),
+    }),
+  );
+  const refreshing = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      start: known(refreshingDay),
+      dataChangedAt: hoursAgo(1.5),
+    }),
+  );
+  const itemIds = ["stash-riser", "stash-faller"];
+  const faller = daily([1, 1, 1, 0.5]);
+  // Each pass ends half a unit past the age its tab reads, so the time the flow takes never turns it over.
+  // The riser's Change differs by League, so it tells whose ranking the tables hold.
+  for (const [seed, riser, at] of [
+    [settled, daily([1, 1, 1, 2]), hoursAgo(5.5)],
+    [refreshing, daily([1, 1, 1, 3]), hoursAgo(2.5 * 24)],
+  ] as const) {
+    await startStashPass({ seed, itemIds });
+    await settleStashItems({
+      seed,
+      histories: { "stash-riser": riser, "stash-faller": faller },
+    });
+    await completeStashPass({ seed, at });
+  }
+  await startStashPass({ seed: refreshing, itemIds });
+  await settleStashItems({
+    seed: refreshing,
+    histories: { "stash-faller": faller },
+  });
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({
+    leagues: [settled.name, refreshing.name],
+    rankBy: settled.name,
+  });
+
+  for (const [league, riserChange] of [
+    [settled, "+100%"],
+    [refreshing, "+200%"],
+  ] as const) {
+    await ranking.rankByTab(league.name).click();
+    await expect(
+      await ranking.cell("Risers", "stash-riser", "Change"),
+      `the tables rank ${league.name}`,
+    ).toHaveText(riserChange);
+
+    await expect(
+      ranking.rankByTabSync(settled.name),
+      "the tab counts from the end of the League's last full Stash pass",
+    ).toHaveText("Updated 5 h ago");
+    await expect(
+      ranking.rankByTabSync(refreshing.name),
+      "the tab keeps the age of the last full Stash pass while the next one runs",
+    ).toHaveText("Updated 2 d ago");
+    await expect(
+      ranking.stillSyncingNote(league.name),
+      `the ranking of ${league.name} is not called incomplete`,
+    ).toHaveCount(0);
+  }
 });
