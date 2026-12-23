@@ -33,6 +33,8 @@ export type ExpectedSelection = {
 export class RankingPage {
   /** The Exchange page's own title, the level-1 heading "Exchange" in the `main` landmark, shown whatever Leagues are stored. */
   readonly heading: Locator;
+  /** The placeholder shown under the page's title until the ranking has been read; it has no role, so it is reached by its label. */
+  readonly skeleton: Locator;
   readonly controls: Locator;
   /** The navbar across the top of every page, the banner landmark holding the pages and the Realm switch. */
   readonly navbar: Locator;
@@ -74,6 +76,9 @@ export class RankingPage {
     this.heading = page
       .getByRole("main")
       .getByRole("heading", { level: 1, name: "Exchange", exact: true });
+    this.skeleton = page
+      .getByLabel("Loading the ranking", { exact: true })
+      .filter({ visible: true });
     this.navbar = page.getByRole("banner");
     this.underNavbar = page
       .locator("[aria-busy]")

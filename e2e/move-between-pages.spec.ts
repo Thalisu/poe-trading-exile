@@ -310,3 +310,81 @@ test("the page being read is the one navbar link underlined and announced as the
     });
   }
 });
+
+test("pressing Exchange on the Cards page shows the Exchange page's skeleton while its ranking is on its way, with the navbar in place and working, then the ranking", async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+  const cards = new CardsPage(page);
+
+  // Held alone, since the navbar link names no League and another flow's could take over the default selection.
+  await withSoleLeagues(
+    [
+      leagueWithItems({
+        realm: "poe1",
+        standing: "current",
+        listed: 2,
+        synced: 2,
+        start: known(dayZero),
+        histories: oneRiserOneFaller,
+      }),
+    ],
+    "skeleton",
+    async () => {
+      await page.goto("/poe1/cards");
+      await ranking.untilInteractive();
+      await expect(cards.heading).toBeVisible();
+      const beforeThePress = await navbar.placement();
+
+      await withLeagueReadsHeld(async () => {
+        await navbar.pageLink("Exchange").click();
+
+        await expect(
+          ranking.skeleton,
+          "the Exchange page's skeleton shows while its ranking is on its way",
+        ).toBeVisible();
+        await expect(
+          cards.heading,
+          "the Cards page has given way to the skeleton",
+        ).toBeHidden();
+        expect(
+          await navbar.placement(),
+          "the navbar has not moved while the skeleton shows",
+        ).toEqual(beforeThePress);
+        await ranking.layout.expectUnderNavbar(
+          ranking.skeleton,
+          "the skeleton",
+        );
+        await navbar.expectCurrentPage("Exchange");
+
+        await navbar.pageLink("Cards").click();
+        await expect(
+          cards.heading,
+          "the navbar leads back to the Cards page while the ranking is still on its way",
+        ).toBeVisible();
+
+        await navbar.pageLink("Exchange").click();
+        await expect(
+          ranking.skeleton,
+          "the skeleton shows again on the way back to the Exchange page",
+        ).toBeVisible();
+      });
+
+      await expect(
+        ranking.itemRow("Risers", "item-0"),
+        "the ranking shows once it has been read",
+      ).toBeVisible();
+      await expect(
+        ranking.skeleton,
+        "the ranking has replaced the skeleton",
+      ).toHaveCount(0);
+      expect(
+        await navbar.placement(),
+        "the navbar has not moved once the ranking shows",
+      ).toEqual(beforeThePress);
+    },
+  );
+});

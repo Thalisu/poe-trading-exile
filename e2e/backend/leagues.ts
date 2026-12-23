@@ -172,6 +172,21 @@ export async function withRealmEmptied<T>(
   }
 }
 
+/**
+ * Runs `run` while no one can read or write the `leagues` table, so whatever a page reads from the store stays on its way
+ * until `run` settles, while what it does not read there is still served. The lock covers every Realm, so other flows
+ * wait too: keep `run` short. It sits in a transaction on the worker's single connection, so `run` must not call another
+ * helper of this file, which would wait forever; a `run` that throws, or a worker that dies, lets go of it.
+ */
+export async function withLeagueReadsHeld(
+  run: () => Promise<void>,
+): Promise<void> {
+  await localDatabase().begin(async (tx) => {
+    await tx`lock table leagues in access exclusive mode`;
+    await run();
+  });
+}
+
 /** The name of every League stored for the Realm, ordered by name. */
 export async function realmLeagueNames(
   realm: LeagueSeed["realm"],

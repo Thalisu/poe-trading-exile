@@ -5,6 +5,14 @@ import type { RankingPage } from "./ranking.page";
 /** A page of the site by the label its navbar link shows. */
 export type PageLabel = "Exchange" | "Stash" | "Cards";
 
+/** Where the navbar and its parts stand on screen, as `Navbar.placement` reads them. */
+export type NavbarPlacement = Readonly<
+  Record<
+    "bar" | "wordmark" | "pages" | "realmSwitch",
+    { x: number; y: number; width: number; height: number }
+  >
+>;
+
 /** The navbar across the top of every page: the wordmark, the Realm's pages and the Realm switch, reached by role only. */
 export class Navbar {
   /** The "Trading Exile" link to the Realm's Exchange page. */
@@ -80,17 +88,32 @@ export class Navbar {
   }
 
   /**
-   * Asserts the wordmark, the pages and the Realm switch stand left to right, none overlapping the next. Reads the boxes
-   * once, so it needs a settle point first.
+   * The boxes of the navbar and its parts, to compare across a step that must not move them. Reads them once, so it needs a
+   * settle point first; a part that is not on screen throws.
    */
-  async expectLeftToRight(): Promise<void> {
-    const [wordmark, pages, realmSwitch] = await Promise.all([
+  async placement(): Promise<NavbarPlacement> {
+    const [bar, wordmark, pages, realmSwitch] = await Promise.all([
+      this.ranking.navbar.boundingBox(),
       this.wordmark.boundingBox(),
       this.pages.boundingBox(),
       this.realmSwitch.boundingBox(),
     ]);
-    if (wordmark === null || pages === null || realmSwitch === null)
-      throw new Error("A part of the navbar has no box");
+    if (
+      bar === null ||
+      wordmark === null ||
+      pages === null ||
+      realmSwitch === null
+    )
+      throw new Error("The navbar or a part of it has no box");
+    return { bar, wordmark, pages, realmSwitch };
+  }
+
+  /**
+   * Asserts the wordmark, the pages and the Realm switch stand left to right, none overlapping the next. Reads the boxes
+   * once, so it needs a settle point first.
+   */
+  async expectLeftToRight(): Promise<void> {
+    const { wordmark, pages, realmSwitch } = await this.placement();
     expect(
       wordmark.x + wordmark.width,
       "the wordmark ends left of where the pages start",
