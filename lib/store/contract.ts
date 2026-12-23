@@ -42,11 +42,20 @@ export type LeagueProgress = {
     { readonly kind: "never" } | { readonly kind: "at"; readonly at: Date };
 };
 
-/** A League's progress and its start, as one read of the League's row. */
+export type StashProgress =
+  | { readonly kind: "unread" }
+  | {
+      readonly kind: "filling";
+      readonly done: number;
+      readonly total: number;
+    };
+
+/** A League's progress, its start and its Stash pass, as one read. */
 export type LeagueReport = LeagueProgress &
   Pick<LeagueSyncState, "start"> & {
     /** League days from Day 0 to the latest day the store holds for the League, any item; 0 when Day 0 is unknown or nothing is held. */
     readonly lastLeagueDay: LeagueDay;
+    readonly stash: StashProgress;
   };
 
 export type TypeCursor =
@@ -106,7 +115,7 @@ export type LeagueStore = {
    * and when its data last changed.
    */
   leagueProgress(args: { realm: Realm }): Promise<readonly LeagueProgress[]>;
-  /** Per League of the Realm, ordered by name: its progress and its start, read in one statement. */
+  /** Per League of the Realm, ordered by name: its progress, its start and its Stash pass, read in one statement. */
   leagueReports(args: { realm: Realm }): Promise<readonly LeagueReport[]>;
   /** For one League, in one statement: Day 0, the Pivot currency, the type's items with their points against the Pivot and the Base currency's own points against the Pivot, from Day 0 through Day 0 + throughDay. */
   rankingInputs(args: {

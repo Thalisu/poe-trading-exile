@@ -66,6 +66,7 @@ export async function readSyncStatus(args: {
     league: report.league.name,
     standing: report.standing,
     items: itemsOf(report.items),
+    stash: report.stash,
     history: historyOf(report.start),
     age: ageOf(report, now),
   }));

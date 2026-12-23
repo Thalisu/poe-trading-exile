@@ -8,7 +8,11 @@ import type {
   LeagueStart,
   Realm,
 } from "@/lib/economy/types";
-import type { LeagueProgress, LeagueReport } from "@/lib/store/contract";
+import type {
+  LeagueProgress,
+  LeagueReport,
+  StashProgress,
+} from "@/lib/store/contract";
 
 export function startOf(
   corePrimary: ItemId | null,
@@ -19,6 +23,11 @@ export function startOf(
   const corePair = { primary: corePrimary, secondary: coreSecondary };
   if (dayZero === null) return { kind: "awaiting-day-zero", corePair };
   return { kind: "known", corePair, dayZero };
+}
+
+function stashOf(settled: number | null, total: number | null): StashProgress {
+  if (settled === null || total === null) return { kind: "unread" };
+  return { kind: "filling", done: settled, total };
 }
 
 export async function queryLeagueReports(
@@ -36,6 +45,8 @@ export async function queryLeagueReports(
       coreSecondary: ItemId | null;
       dayZero: IsoDay | null;
       lastLeagueDay: number;
+      stashSettled: number | null;
+      stashTotal: number | null;
     }[]
   >`
     select l.name, l.standing, l.data_changed_at as "changedAt",
@@ -43,11 +54,13 @@ export async function queryLeagueReports(
       to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
       coalesce(l.last_day - l.day_zero, 0)::int as "lastLeagueDay",
       count(i.item_id) filter (where i.history_synced_at is not null)::int as synced,
-      count(i.item_id)::int as found
+      count(i.item_id)::int as found,
+      p.settled as "stashSettled", p.total as "stashTotal"
     from leagues l
     left join items i on i.realm = l.realm and i.league = l.name and i.listed
+    left join stash_passes p on p.realm = l.realm and p.league = l.name
     where l.realm = ${realm}
-    group by l.realm, l.name
+    group by l.realm, l.name, p.realm, p.league
     order by l.name
   `;
   return rows.map(
@@ -61,6 +74,8 @@ export async function queryLeagueReports(
       coreSecondary,
       dayZero,
       lastLeagueDay,
+      stashSettled,
+      stashTotal,
     }) => ({
       league: { realm, name },
       standing,
@@ -69,6 +84,7 @@ export async function queryLeagueReports(
         changedAt === null ? { kind: "never" } : { kind: "at", at: changedAt },
       start: startOf(corePrimary, coreSecondary, dayZero),
       lastLeagueDay: leagueDay(lastLeagueDay),
+      stash: stashOf(stashSettled, stashTotal),
     }),
   );
 }

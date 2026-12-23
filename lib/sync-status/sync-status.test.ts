@@ -8,14 +8,18 @@ import {
   readSyncStatus,
   respondSyncStatus,
 } from "@/lib/sync-status/sync-status";
-import { REALM_TYPES } from "@/lib/economy/realms";
+import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
 import { REFRESH_INTERVAL_MS, syncRealms } from "@/lib/sync/sync-realms";
+import { syncStash } from "@/lib/sync/sync-stash";
 import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
+import { connectStashStore } from "@/lib/store/stash-store";
 import {
   indexStateLeague,
   leagueEconomy,
+  leagueStashEconomy,
+  stashOverview,
   type PoeNinjaScenario,
   type Realm,
 } from "@/test/factories/poe-ninja";
@@ -23,6 +27,7 @@ import { fakeClock } from "@/test/mocks/clock";
 import {
   cutCoreSecondaryDetails,
   cutDetailsRequest,
+  cutStashHistoryRequest,
   fakePoeNinjaFetch,
 } from "@/test/mocks/poe-ninja";
 import {
@@ -379,6 +384,95 @@ test("a poll answers newer data available when the store's data changed since th
     });
   } finally {
     await reader.close();
+    await store.close();
+  }
+});
+
+test("a poll during a league's first Stash pass answers its Stash items synced out of a total counting every stash type, the types not reached yet included, and a league with no pass begun as unread", async () => {
+  const realm: Realm = "poe1";
+  const types = REALM_TYPES[realm];
+  const firstType = "ClusterJewel";
+  const laterType = "Map";
+  const listed = leagueStashEconomy(realm, [firstType, laterType], {
+    extraItemsByType: { [laterType]: [{ id: 9001, name: "Fourth Map" }] },
+  });
+  const covensStash = {
+    ...Object.fromEntries(
+      STASH_TYPES[realm].map((type) => [
+        type,
+        { overview: stashOverview(realm, []) },
+      ]),
+    ),
+    ...listed,
+  };
+  const firstTypeItems = listed[firstType].overview.lines;
+  const laterTypeItems = listed[laterType].overview.lines;
+  const itemsBeforeCut = 2;
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: {
+        economyLeagues: [indexStateLeague(realm, "Covens")],
+        oldEconomyLeagues: [indexStateLeague(realm, "Mirage")],
+        buildLeagues: [],
+      },
+      economies: {
+        Covens: leagueEconomy(realm, types),
+        Mirage: leagueEconomy(realm, types),
+      },
+      stash: { Covens: covensStash },
+    },
+  };
+
+  const clock = fakeClock();
+  const { fetch } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({
+        league: "Covens",
+        type: firstType,
+        itemId: String(firstTypeItems[itemsBeforeCut].id),
+      }),
+    ],
+  });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const stashStore = connectStashStore({
+    databaseUrl: localSupabaseDatabaseUrl,
+  });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncRealms({ realms: [realm], fetch, clock, store });
+    await expect(
+      syncStash({ realms: [realm], fetch, clock, store: stashStore }),
+    ).rejects.toThrow(PoeNinjaError);
+
+    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const response = await respondSyncStatus({
+      request: new Request(
+        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+      ),
+      reader,
+      clock,
+    });
+
+    expect(response.status).toBe(200);
+    const answer = syncStatusAnswerSchema.parse(await response.json());
+    if (answer.leagues.kind !== "some")
+      throw new Error(`expected leagues, got ${answer.leagues.kind}`);
+    const stashAnswered = Object.fromEntries(
+      answer.leagues.leagues.map((entry) => [entry.league, entry.stash]),
+    );
+    expect(stashAnswered).toEqual({
+      Covens: {
+        kind: "filling",
+        done: itemsBeforeCut,
+        total: firstTypeItems.length + laterTypeItems.length,
+      },
+      Mirage: { kind: "unread" },
+    });
+  } finally {
+    await reader.close();
+    await stashStore.close();
     await store.close();
   }
 });

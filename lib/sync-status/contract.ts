@@ -29,6 +29,15 @@ const leagueItemsSchema = z.discriminatedUnion("kind", [
 /** How far a League's listed items have their history captured. */
 export type LeagueItems = z.infer<typeof leagueItemsSchema>;
 
+const stashProgressSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unread") }),
+  z.object({
+    kind: z.literal("filling"),
+    done: z.number().int().nonnegative(),
+    total: z.number().int().positive(),
+  }),
+]);
+
 const historyStartSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("waiting-for-day-zero") }),
   z.object({ kind: z.literal("started") }),
@@ -49,6 +58,7 @@ const leagueStatusSchema = z.object({
   league: z.string().transform((name) => name as LeagueName),
   standing: z.enum(["current", "ended"]),
   items: leagueItemsSchema,
+  stash: stashProgressSchema,
   history: historyStartSchema,
   age: dataAgeSchema,
 });
