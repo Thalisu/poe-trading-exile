@@ -1,5 +1,5 @@
 /**
- * Reads back, as the owner, rows no store read exposes (pairs other than the Pivot, row counts, the items table,
+ * Reads back, as the owner, rows no store read exposes (pairs other than the Pivot, stash history, row counts, the items table,
  * whole-table snapshots such as a role contract test's owner-side read-back);
  * anything a store read can answer is asserted through the store instead.
  */
@@ -22,6 +22,28 @@ export async function storedHistory(league: {
   const rows = await localDatabase()<StoredHistoryRow[]>`
     select item_id as "itemId", pair, day::text as day, rate, volume
     from item_history
+    where realm = ${league.realm} and league = ${league.name}
+  `;
+  return [...rows];
+}
+
+export type StoredStashHistoryRow = {
+  type: string;
+  itemId: string;
+  pair: string;
+  day: string;
+  rate: number;
+  listings: number;
+};
+
+/** Every stored stash history row of one League, every type, item, pair and day, in no particular order. */
+export async function storedStashHistory(league: {
+  realm: Realm;
+  name: string;
+}): Promise<StoredStashHistoryRow[]> {
+  const rows = await localDatabase()<StoredStashHistoryRow[]>`
+    select type, item_id as "itemId", pair, day::text as day, rate, listings
+    from stash_item_history
     where realm = ${league.realm} and league = ${league.name}
   `;
   return [...rows];

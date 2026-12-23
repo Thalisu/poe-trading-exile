@@ -97,7 +97,8 @@ export type Poe2StashLine = StashLineIdentity & {
 
 /** PoE 1's stash overview carries no `core`; PoE 2's does, though it may leave it out of a type it lists nothing for. */
 export type StashOverview =
-  { lines: Poe1StashLine[] } | { core?: ExchangeCore; lines: Poe2StashLine[] };
+  | { lines: Poe1StashLine[] }
+  | { core?: ExchangeCore; lines: Poe2StashLine[] };
 
 /** One day poe.ninja priced a stash item; a day nobody listed it has no entry. */
 export type StashHistoryEntry = {
@@ -509,5 +510,74 @@ export function leagueEconomy(
         ? currencyEconomy(realm, options)
         : typeEconomy(realm, type, { ...options, rate: 0.05 * (index + 1) }),
     ),
+  );
+}
+
+type LeagueStashOptions = {
+  days?: number;
+  rate?: number;
+  extraItemsByType?: Record<string, readonly StashItem[]>;
+  historiesByItem?: Record<string, readonly StashHistoryEntry[]>;
+};
+
+/**
+ * A stash item's history over `days` days, its price rising 1% a day. Every third item from the first is priced daily,
+ * every third from the second misses the day before the last, and every third from the third starts a day late.
+ */
+function stashHistory(
+  position: number,
+  days: number,
+  rate: number,
+  count: number,
+): StashHistoryEntry[] {
+  return Array.from({ length: days }, (_, index) => ({
+    count: count + index,
+    value: rate * (1 + index / 100),
+    daysAgo: days - 1 - index,
+  })).filter(
+    ({ daysAgo }) =>
+      !(position % 3 === 1 && daysAgo === 1) &&
+      !(position % 3 === 2 && daysAgo === days - 1),
+  );
+}
+
+/**
+ * A league's stash economy for every type in `types`: three items per type, the ids of the type at position `t`
+ * being 1000 * (t + 1) + 1 to + 3, so none repeats across types, each with prices and listing counts of its own.
+ * Histories run over the `days` days (default 3, at least 3, as many as `leagueEconomy` serves by default) up to the
+ * league's last day, one item of each type missing a day and one starting a day late; keep `days` within the league's
+ * exchange history. `rate` scales every price, so two leagues can serve the same items at different prices.
+ * `extraItemsByType` adds items to the types it names, after their own three; their ids must be unused.
+ * `historiesByItem` replaces the history of the items it names (by item id), oldest entry first.
+ */
+export function leagueStashEconomy(
+  realm: Realm,
+  types: readonly string[],
+  options: LeagueStashOptions = {},
+): Record<string, StashTypeEconomy> {
+  const days = options.days ?? 3;
+  const rate = options.rate ?? 10;
+  return Object.fromEntries(
+    types.map((type, typePosition) => {
+      const items: StashItem[] = [
+        ...["First", "Second", "Third"].map((ordinal, position) => ({
+          id: 1000 * (typePosition + 1) + position + 1,
+          name: `${ordinal} ${type}`,
+          image: `/gen/image/${ordinal}-${type}.png`.toLowerCase(),
+        })),
+        ...(options.extraItemsByType?.[type] ?? []),
+      ];
+      const histories = Object.fromEntries(
+        items.map(({ id }, position) => {
+          const nth = 10 * typePosition + position + 1;
+          return [
+            String(id),
+            options.historiesByItem?.[id] ??
+              stashHistory(position, days, rate * nth, 10 + nth),
+          ];
+        }),
+      );
+      return [type, { overview: stashOverview(realm, items), histories }];
+    }),
   );
 }
