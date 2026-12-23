@@ -622,6 +622,97 @@ test("a run cut short during a Stash pass is resumed by the next run, which requ
   );
 });
 
+test("a second Stash pass cut short is resumed by the next run, which requests none of the Stash items the cut run settled and stores the rest", async () => {
+  const league = { realm: "poe1", name: "Covens" } as const;
+  const secondPassDay = "2026-12-07";
+  const served = (
+    stash: Record<string, StashTypeEconomy>,
+    { days }: { days: number },
+  ): PoeNinjaScenario => ({
+    poe1: {
+      indexState: {
+        economyLeagues: [indexStateLeague("poe1", league.name)],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+          firstDay: "2026-12-03",
+          days,
+        }),
+      },
+      stash: { [league.name]: stash },
+    },
+  });
+  const secondStash = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
+    days: 5,
+    rate: 7,
+  });
+  const secondScenario = served(secondStash, { days: 5 });
+
+  await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: served(
+      leagueStashEconomy("poe1", STASH_TYPES.poe1, { days: 3, rate: 10 }),
+      { days: 3 },
+    ),
+    at: "2026-12-05T12:00:00Z",
+  });
+  await expect(
+    syncExchangeThenStash({
+      realm: "poe1",
+      scenario: secondScenario,
+      at: `${secondPassDay}T12:00:00Z`,
+      interruptions: [
+        cutOff(
+          cutStashHistoryRequest({
+            league: league.name,
+            type: "UniqueMap",
+            itemId: "16002",
+          }),
+        ),
+      ],
+    }),
+  ).rejects.toThrow(PoeNinjaError);
+
+  // Every item is served a price on the second pass's day, which the first pass could not have stored.
+  const settledByCutRun = new Set(
+    (await storedStashHistory(league))
+      .filter(({ day }) => day === secondPassDay)
+      .map(({ type, itemId }) => `${type} ${itemId}`),
+  );
+  const leftByCutRun = Object.entries(secondStash)
+    .flatMap(([type, { histories }]) =>
+      Object.keys(histories ?? {}).map((itemId) => `${type} ${itemId}`),
+    )
+    .filter((item) => !settledByCutRun.has(item));
+  expect([...settledByCutRun]).toContain("UniqueMap 16001");
+  expect(leftByCutRun).toEqual(
+    expect.arrayContaining(["UniqueMap 16002", "UniqueWeapon 1001"]),
+  );
+
+  const clock = fakeClock(Date.parse(`${secondPassDay}T13:00:00Z`));
+  const nextRun = fakePoeNinjaFetch({ scenario: secondScenario, clock });
+  await runStashSync({ realm: "poe1", fetch: nextRun.fetch, clock });
+
+  const requestedByNextRun = nextRun.requests.map(({ url }) => {
+    const { pathname, searchParams } = new URL(url);
+    return `${pathname} ${searchParams.get("type")} ${searchParams.get("id")}`;
+  });
+  expect(requestedByNextRun.sort()).toEqual(
+    leftByCutRun
+      .map((item) => `/poe1/api/economy/stash/current/item/history ${item}`)
+      .sort(),
+  );
+  const stored = await storedStashHistory(league);
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(secondStash, {
+      pair: "chaos",
+      countedFrom: secondPassDay,
+    }).sort(byHistoryKey),
+  );
+}, 60_000);
+
 test("two variants of one name are stored as two Stash items, each with its own variant and its own history", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
   const name = "Kaom's Heart";
@@ -773,47 +864,49 @@ test("a second Stash pass over a League stores each day of an item once, with th
   ]);
 });
 
-test("a League that has never finished a Stash pass gets its pass before a League that has finished one starts another, and current Leagues get theirs before ended ones", async () => {
-  const served = (
-    realm: Realm,
-    { current, ended = [] }: { current: string[]; ended?: string[] },
-  ): RealmScenario => {
-    const leagues = [...current, ...ended];
-    return {
-      indexState: {
-        economyLeagues: current.map((name) => indexStateLeague(realm, name)),
-        oldEconomyLeagues: ended.map((name) => indexStateLeague(realm, name)),
-        buildLeagues: [],
-      },
-      economies: Object.fromEntries(
-        leagues.map((name) => [
-          name,
-          leagueEconomy(realm, REALM_TYPES[realm], {
-            firstDay: "2026-11-28",
-            days: 8,
-          }),
-        ]),
-      ),
-      stash: Object.fromEntries(
-        leagues.map((name) => [
-          name,
-          leagueStashEconomy(realm, STASH_TYPES[realm]),
-        ]),
-      ),
-    };
+const servedLeagues = (
+  realm: Realm,
+  { current, ended = [] }: { current: string[]; ended?: string[] },
+): RealmScenario => {
+  const leagues = [...current, ...ended];
+  return {
+    indexState: {
+      economyLeagues: current.map((name) => indexStateLeague(realm, name)),
+      oldEconomyLeagues: ended.map((name) => indexStateLeague(realm, name)),
+      buildLeagues: [],
+    },
+    economies: Object.fromEntries(
+      leagues.map((name) => [
+        name,
+        leagueEconomy(realm, REALM_TYPES[realm], {
+          firstDay: "2026-11-28",
+          days: 8,
+        }),
+      ]),
+    ),
+    stash: Object.fromEntries(
+      leagues.map((name) => [
+        name,
+        leagueStashEconomy(realm, STASH_TYPES[realm]),
+      ]),
+    ),
   };
+};
 
+test("a League that has never finished a Stash pass gets its pass before a League that has finished one starts another, and current Leagues get theirs before ended ones", async () => {
   await syncExchangeThenStash({
     realm: "poe1",
-    scenario: { poe1: served("poe1", { current: ["Keepers"] }) },
+    scenario: { poe1: servedLeagues("poe1", { current: ["Keepers"] }) },
     at: "2026-12-01T12:00:00Z",
   });
   await syncExchangeThenStash({
     realm: "poe1",
-    scenario: { poe1: served("poe1", { current: ["Covens", "Keepers"] }) },
+    scenario: {
+      poe1: servedLeagues("poe1", { current: ["Covens", "Keepers"] }),
+    },
     at: "2026-12-02T12:00:00Z",
   });
-  const poe2 = served("poe2", { current: ["Runes of Aldur"] });
+  const poe2 = servedLeagues("poe2", { current: ["Runes of Aldur"] });
   await expect(
     syncExchangeThenStash({
       realm: "poe2",
@@ -832,7 +925,7 @@ test("a League that has never finished a Stash pass gets its pass before a Leagu
   const clock = fakeClock(Date.parse("2026-12-05T12:00:00Z"));
   const { fetch, requests } = fakePoeNinjaFetch({
     scenario: {
-      poe1: served("poe1", {
+      poe1: servedLeagues("poe1", {
         current: ["Covens", "Keepers", "Settlers"],
         ended: ["Affliction"],
       }),
@@ -857,6 +950,48 @@ test("a League that has never finished a Stash pass gets its pass before a Leagu
     "Covens",
     "Affliction",
   ]);
+}, 60_000);
+
+test("a League resuming a later Stash pass takes its turn after a League that never finished one", async () => {
+  await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: { poe1: servedLeagues("poe1", { current: ["Covens"] }) },
+    at: "2026-12-01T12:00:00Z",
+  });
+  await expect(
+    syncExchangeThenStash({
+      realm: "poe1",
+      scenario: { poe1: servedLeagues("poe1", { current: ["Covens"] }) },
+      at: "2026-12-03T12:00:00Z",
+      interruptions: [
+        cutOff(
+          cutStashHistoryRequest({
+            league: "Covens",
+            type: "UniqueMap",
+            itemId: "16002",
+          }),
+        ),
+      ],
+    }),
+  ).rejects.toThrow(PoeNinjaError);
+
+  const clock = fakeClock(Date.parse("2026-12-03T13:00:00Z"));
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario: {
+      poe1: servedLeagues("poe1", { current: ["Covens", "Settlers"] }),
+    },
+    clock,
+  });
+  await runExchangeSync({ realm: "poe1", fetch, clock });
+  const requestsBeforeStash = requests.length;
+  await runStashSync({ realm: "poe1", fetch, clock });
+
+  const leaguesByFirstRequest = new Set(
+    requests
+      .slice(requestsBeforeStash)
+      .map(({ url }) => new URL(url).searchParams.get("league")),
+  );
+  expect([...leaguesByFirstRequest]).toEqual(["Settlers", "Covens"]);
 }, 60_000);
 
 test("an ended League whose Stash pass is complete is never requested again, while one whose pass was still running when the League ended finishes it", async () => {
