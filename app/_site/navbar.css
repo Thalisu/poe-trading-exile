@@ -35,6 +35,7 @@
 }
 
 .navbar-page {
+  position: relative;
   display: flex;
   align-items: center;
   height: 3.25rem;
@@ -45,8 +46,26 @@
   transition: color 160ms var(--ease-out);
 }
 
-.navbar-page:hover {
+.navbar-page::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--space-3) -1px;
+  height: 2px;
+  background: transparent;
+  transition: background-color 160ms var(--ease-out);
+}
+
+.navbar-page:hover,
+.navbar-page[aria-current="page"] {
   color: var(--ink);
+}
+
+.navbar-page:hover::after {
+  background: var(--ink-faint);
+}
+
+.navbar-page[aria-current="page"]::after {
+  background: var(--rise);
 }
 
 /* Too narrow for one row: the pages take a row of their own under the wordmark and the Realm switch. */

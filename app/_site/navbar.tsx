@@ -42,7 +42,7 @@ function NavbarContent() {
   const router = useRouter();
   const pathname = usePathname();
   const realm = realmAtPath(pathname);
-  const page = pageAtPath({ pathname })?.page ?? "exchange";
+  const current = pageAtPath({ pathname })?.page;
 
   return (
     <div className="navbar-row">
@@ -56,7 +56,11 @@ function NavbarContent() {
         <ul className="navbar-pages">
           {realmPages({ realm }).map((ref) => (
             <li key={ref.page}>
-              <Link className="navbar-page" href={realmPagePath(ref)}>
+              <Link
+                className="navbar-page"
+                href={realmPagePath(ref)}
+                aria-current={ref.page === current ? "page" : undefined}
+              >
                 {PAGE_LABELS[ref.page]}
               </Link>
             </li>
@@ -73,9 +77,14 @@ function NavbarContent() {
         }))}
         value={realm}
         onChange={(next) =>
-          router.push(realmPagePath(samePageIn({ realm: next, page })), {
-            scroll: false,
-          })
+          router.push(
+            realmPagePath(
+              samePageIn({ realm: next, page: current ?? "exchange" }),
+            ),
+            {
+              scroll: false,
+            },
+          )
         }
       />
     </div>
