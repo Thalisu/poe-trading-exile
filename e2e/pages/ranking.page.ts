@@ -127,7 +127,7 @@ export class RankingPage {
    */
   async goto(
     selection?: PinnedLeagues,
-    path: "/poe1" | "/poe1/stash" = "/poe1",
+    path: "/poe1" | "/poe1/stash" | "/poe2" = "/poe1",
   ): Promise<void> {
     if (selection === undefined) {
       await this.page.goto(path);

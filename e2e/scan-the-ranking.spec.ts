@@ -216,11 +216,7 @@ test("a PoE 2 item whose artwork poe.ninja lists on its asset host shows it from
   const ranking = new RankingPage(page);
   await servePoeCdnArtwork(page);
 
-  await ranking.goto({
-    realm: "poe2",
-    leagues: [league.name],
-    rankBy: league.name,
-  });
+  await ranking.goto({ leagues: [league.name], rankBy: league.name }, "/poe2");
 
   const riserArtwork = ranking.itemArtwork(
     ranking.row("Risers", "item-0"),
