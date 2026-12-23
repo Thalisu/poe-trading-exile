@@ -129,6 +129,10 @@ export type StashStore = {
     type: StashType;
     currencies: ReadonlyMap<IsoDay, ItemId>;
   }): Promise<void>;
+  /** The day currencies of every type the running pass has settled, types with no item left to read included. */
+  settledDayCurrencies(args: {
+    league: LeagueRef;
+  }): Promise<readonly ReadonlyMap<IsoDay, ItemId>[]>;
   /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` and `missing` settle the item and leave its history as stored. */
   recordStashItem(args: {
     league: LeagueRef;

@@ -38,6 +38,12 @@ function passOf({ startedAt, running, lastCompletedAt }: PassRow): StashPass {
   return { kind: "complete", startedAt, completedAt: lastCompletedAt };
 }
 
+function dayCurrencyMap(
+  stored: Record<IsoDay, ItemId>,
+): ReadonlyMap<IsoDay, ItemId> {
+  return new Map(Object.entries(stored) as [IsoDay, ItemId][]);
+}
+
 export function connectStashStore(args: { databaseUrl: string }): StashStore {
   // Supavisor transaction mode (6543) shares server connections, so named prepared statements are not found.
   const sql = postgres(args.databaseUrl, {
@@ -187,9 +193,7 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
             type,
             pricedIn,
             dayCurrencies:
-              dayCurrencies === null
-                ? null
-                : new Map(Object.entries(dayCurrencies) as [IsoDay, ItemId][]),
+              dayCurrencies === null ? null : dayCurrencyMap(dayCurrencies),
             items: [],
           };
           pending.set(type, group);
@@ -203,6 +207,13 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         update stash_overviews set day_currencies = ${sql.json(Object.fromEntries(currencies))}
         where realm = ${league.realm} and league = ${league.name} and type = ${type}
       `;
+    },
+    async settledDayCurrencies({ league }) {
+      const rows = await sql<{ dayCurrencies: Record<IsoDay, ItemId> }[]>`
+        select day_currencies as "dayCurrencies" from stash_overviews
+        where realm = ${league.realm} and league = ${league.name} and day_currencies is not null
+      `;
+      return rows.map(({ dayCurrencies }) => dayCurrencyMap(dayCurrencies));
     },
     async recordStashItem({ league, type, itemId, answer, at }) {
       await sql.begin(async (tx) => {
