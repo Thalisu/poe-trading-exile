@@ -3,6 +3,8 @@ import {
   markItemSynced,
   realmLeagueNames,
   recordRealmListing,
+  settleStashItems,
+  startStashPass,
 } from "./backend/leagues";
 import { dayZeros } from "./data/day-zero";
 import {
@@ -122,6 +124,58 @@ test("a League still filling shows its items synced on its tab and in the League
       "3/5 items synced",
       { timeout: 20_000 },
     );
+  });
+});
+
+test("a Stash pass under way beside a League's Exchange items leaves the items synced on its tab and in the Leagues picker counting Exchange items only, and Stash items stored while the page is open neither move that count nor bring the new-data notice", async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const ranking = new RankingPage(page);
+  // Up to two poll periods pass on top of the page load.
+  test.setTimeout(60_000);
+  const [dayZero] = dayZeros(1);
+  // Two days past the Exchange history, so the Stash holds the League's newest day.
+  const stashHistory = daily([1, 1.1, 1.2, 1.3, 1.4, 1.5]);
+
+  const fillingSeed = leagueWithItems({
+    realm: "poe1",
+    standing: "current",
+    listed: 5,
+    synced: 2,
+    start: known(dayZero),
+    histories: oneRiserOneFaller,
+    dataChangedAt: new Date(Date.now() - 60 * 60_000),
+  });
+  await withSoleLeagues([fillingSeed], "filling", async ([filling]) => {
+    await startStashPass({
+      seed: filling,
+      itemIds: Array.from({ length: 6 }, (_, index) => `stash-${index}`),
+    });
+    await settleStashItems({
+      seed: filling,
+      histories: { "stash-0": stashHistory },
+    });
+
+    await ranking.goto();
+
+    const tabSync = ranking.rankByTabSync(filling.name);
+    const pickerEntry = (await ranking.openLeagues()).getByRole("checkbox", {
+      name: filling.name,
+      exact: true,
+    });
+    await expect(tabSync).toHaveText("2/5 items synced");
+    await expect(pickerEntry).toHaveAccessibleDescription("2/5 items synced");
+
+    await settleStashItems({
+      seed: filling,
+      histories: { "stash-1": stashHistory, "stash-2": stashHistory },
+    });
+    await ranking.waitForSyncPollApplied();
+
+    await expect(ranking.newDataNotice).toHaveCount(0);
+    await expect(tabSync).toHaveText("2/5 items synced");
+    await expect(pickerEntry).toHaveAccessibleDescription("2/5 items synced");
   });
 });
 

@@ -1,10 +1,18 @@
 import { connectStore } from "@/lib/store/league-store";
+import type { StashStore } from "@/lib/store/stash-contract";
+import { connectStashStore } from "@/lib/store/stash-store";
 import {
   localDatabase as localDatabaseAt,
   localE2eDatabaseUrl,
 } from "@/test/helpers/local-database";
-import type { LeagueName } from "@/lib/economy/types";
-import type { HistoryDay, LeagueSeed } from "../data/league";
+import type {
+  IsoDay,
+  LeagueName,
+  ListingCount,
+  Rate,
+  StashItemId,
+} from "@/lib/economy/types";
+import { corePair, type HistoryDay, type LeagueSeed } from "../data/league";
 
 const localDatabase = () => localDatabaseAt(localE2eDatabaseUrl);
 
@@ -127,6 +135,93 @@ export async function markItemSynced({
   await localDatabase()`
     update items set history_synced_at = ${at} where realm = ${realm} and league = ${name} and item_id = ${itemId}
   `;
+}
+
+const stashType = "UniqueWeapon";
+
+async function withStashStore(
+  run: (store: StashStore) => Promise<void>,
+): Promise<void> {
+  const store = connectStashStore({ databaseUrl: localE2eDatabaseUrl });
+  try {
+    await run(store);
+  } finally {
+    await store.close();
+  }
+}
+
+const leagueRef = ({ realm, name }: Pick<LeagueSeed, "realm" | "name">) => ({
+  realm,
+  name: name as LeagueName,
+});
+
+/** Starts a Stash pass of the poe1 League listing `itemIds`, none settled yet, through the store, as a sync run does on reading its Stash overviews. */
+export async function startStashPass({
+  seed,
+  itemIds,
+}: {
+  seed: LeagueSeed;
+  itemIds: readonly string[];
+}): Promise<void> {
+  await withStashStore(async (store) => {
+    await store.beginStashPass({
+      league: leagueRef(seed),
+      listings: [
+        {
+          type: stashType,
+          answer: {
+            kind: "fresh",
+            value: {
+              pricedIn: corePair.primary,
+              items: itemIds.map((itemId) => ({
+                itemId: itemId as StashItemId,
+                name: itemId,
+                variant: null,
+                image: null,
+              })),
+            },
+            etag: null,
+          },
+        },
+      ],
+      at: new Date(),
+    });
+  });
+}
+
+/**
+ * Settles items of the League's running Stash pass with their history, keyed by item id, through the store, as a sync run
+ * does item by item. The pass keeps running, whatever is left of it; a day's `volume` is stored as its listing count.
+ */
+export async function settleStashItems({
+  seed,
+  histories,
+}: {
+  seed: LeagueSeed;
+  histories: Readonly<Record<string, readonly HistoryDay[]>>;
+}): Promise<void> {
+  await withStashStore(async (store) => {
+    for (const [itemId, days] of Object.entries(histories)) {
+      await store.recordStashItem({
+        league: leagueRef(seed),
+        type: stashType,
+        itemId: itemId as StashItemId,
+        answer: {
+          kind: "fresh",
+          value: historyRows(seed, itemId, days).map(
+            ({ pair, day, rate, volume }) => ({
+              pair,
+              day: day as IsoDay,
+              rate: rate as Rate,
+              listings: volume as ListingCount,
+            }),
+          ),
+          etag: null,
+        },
+        at: new Date(),
+      });
+    }
+  });
 }
 
 /** Removes every League of the Realm and every row that references them, leaving the Realm with nothing synced. */
