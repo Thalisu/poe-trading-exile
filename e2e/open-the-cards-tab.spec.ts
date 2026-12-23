@@ -164,3 +164,32 @@ test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page unde
   await page.mouse.move(0, 0);
   await navbar.expectCurrentPage("Cards");
 });
+
+test("PoE 1's Cards page has no table, no control and no price, only its title and the line saying it is a work in progress", async ({
+  page,
+}) => {
+  const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
+  const cardsAddress = realmPagePath({ realm: "poe1", page: "cards" });
+
+  await page.goto(cardsAddress);
+  await expect(
+    cards.workInProgress,
+    `${cardsAddress} shows the Cards page's line, so the absences below are read off the rendered page`,
+  ).toBeVisible();
+  // Anything the page only draws in the browser would land once the router has hydrated.
+  await ranking.untilInteractive();
+
+  await expect(cards.tables, `${cardsAddress} shows no table`).toHaveCount(0);
+  await expect(
+    cards.controls,
+    `${cardsAddress} shows no control under the navbar`,
+  ).toHaveCount(0);
+  // A price can be written in any form, so the page's whole text is compared rather than searched for one.
+  await expect(
+    cards.body,
+    `${cardsAddress} shows no price, nor any other text beside its title and its line`,
+  ).toHaveText("Cards This page is a work in progress.", {
+    useInnerText: true,
+  });
+});
