@@ -47,6 +47,8 @@ export type PendingStashType = {
   readonly type: StashType;
   /** The currency the type's latest prices are in, as its stored overview names it. */
   readonly pricedIn: ItemId;
+  /** The currency of each day as this pass settled it, a day it could not settle absent; null when it has not settled the type's days. */
+  readonly dayCurrencies: ReadonlyMap<IsoDay, ItemId> | null;
   readonly items: readonly {
     readonly itemId: StashItemId;
     readonly etag: Etag | null;
@@ -69,7 +71,7 @@ export type StashStore = {
     league: LeagueRef;
     type: StashType;
   }): Promise<Etag | null>;
-  /** In one transaction: stores every listing with its etag and currency, unlists each item no listing names, and starts the pass with its total. An `unchanged` listing keeps its type's stored items. The start is never before the League's latest settled item. When nothing is listed it writes nothing. */
+  /** In one transaction: stores every listing with its etag and currency, unlists each item no listing names, and starts the pass with its total, forgetting the last pass's day currencies. An `unchanged` listing keeps its type's stored items. The start is never before the League's latest settled item. When nothing is listed it writes nothing. */
   beginStashPass(args: {
     league: LeagueRef;
     listings: readonly StashListing[];
@@ -79,6 +81,12 @@ export type StashStore = {
   pendingStashItems(args: {
     league: LeagueRef;
   }): Promise<readonly PendingStashType[]>;
+  /** Keeps the currency of each of the type's days for the rest of the running pass. */
+  recordDayCurrencies(args: {
+    league: LeagueRef;
+    type: StashType;
+    currencies: ReadonlyMap<IsoDay, ItemId>;
+  }): Promise<void>;
   /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. `unchanged` settles the item and leaves its history as stored. */
   recordStashItem(args: {
     league: LeagueRef;

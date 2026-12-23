@@ -118,6 +118,10 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
             `;
           }
           await tx`
+            update stash_overviews set day_currencies = null
+            where realm = ${league.realm} and league = ${league.name}
+          `;
+          await tx`
             update stash_items set listed = false
             where realm = ${league.realm} and league = ${league.name}
               and type <> all(${listings.map(({ type }) => type)}::text[])
@@ -154,11 +158,12 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         {
           type: StashType;
           pricedIn: ItemId | null;
+          dayCurrencies: Record<IsoDay, ItemId> | null;
           itemId: StashItemId;
           etag: Etag | null;
         }[]
       >`
-        select i.type, o.priced_in as "pricedIn", i.item_id as "itemId", i.history_etag as etag
+        select i.type, o.priced_in as "pricedIn", o.day_currencies as "dayCurrencies", i.item_id as "itemId", i.history_etag as etag
         from stash_items i
         join stash_passes p on p.realm = i.realm and p.league = i.league
         left join stash_overviews o on o.realm = i.realm and o.league = i.league and o.type = i.type
@@ -170,7 +175,7 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         StashType,
         PendingStashType & { items: PendingStashType["items"][number][] }
       >();
-      for (const { type, pricedIn, itemId, etag } of rows) {
+      for (const { type, pricedIn, dayCurrencies, itemId, etag } of rows) {
         if (pricedIn === null) {
           throw new Error(
             `No currency stored for the ${type} items of ${league.realm} League ${league.name}`,
@@ -178,12 +183,26 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         }
         let group = pending.get(type);
         if (group === undefined) {
-          group = { type, pricedIn, items: [] };
+          group = {
+            type,
+            pricedIn,
+            dayCurrencies:
+              dayCurrencies === null
+                ? null
+                : new Map(Object.entries(dayCurrencies) as [IsoDay, ItemId][]),
+            items: [],
+          };
           pending.set(type, group);
         }
         group.items.push({ itemId, etag });
       }
       return [...pending.values()];
+    },
+    async recordDayCurrencies({ league, type, currencies }) {
+      await sql`
+        update stash_overviews set day_currencies = ${sql.json(Object.fromEntries(currencies))}
+        where realm = ${league.realm} and league = ${league.name} and type = ${type}
+      `;
     },
     async recordStashItem({ league, type, itemId, answer, at }) {
       await sql.begin(async (tx) => {

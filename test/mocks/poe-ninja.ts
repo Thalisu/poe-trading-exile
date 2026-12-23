@@ -59,6 +59,27 @@ export function cutDetailsRequest({
   };
 }
 
+/** Cuts `league`'s Stash pass once with a 403 on the history request of `itemId` in the stash `type`: an error the client does not retry. */
+export function cutStashHistoryRequest({
+  league,
+  type,
+  itemId,
+}: {
+  league: string;
+  type: string;
+  itemId: string;
+}): Interruption {
+  return {
+    matches: (url) =>
+      url.pathname.endsWith("/stash/current/item/history") &&
+      url.searchParams.get("league") === league &&
+      url.searchParams.get("type") === type &&
+      url.searchParams.get("id") === itemId,
+    status: 403,
+    times: 1,
+  };
+}
+
 /** Makes poe.ninja answer 404 to `league`'s details request of `detailsId` in `type`, for its first `times` requests (default 1): an item the sync skips. */
 export function missingDetails({
   league,

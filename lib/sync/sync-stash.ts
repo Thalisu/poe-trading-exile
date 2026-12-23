@@ -45,7 +45,7 @@ type TypeCurrencies = {
     StashItemId,
     Conditional<readonly StashPoint[]>
   >;
-  readonly currencyOn: (day: IsoDay) => ItemId | undefined;
+  readonly currencies: ReadonlyMap<IsoDay, ItemId>;
 };
 
 async function sampledCurrencies(args: {
@@ -67,13 +67,34 @@ async function sampledCurrencies(args: {
     pricedIn: pending.pricedIn,
     divinePerExalted,
   });
-  return { answers, currencyOn: (day) => currencies.get(day) };
+  return { answers, currencies };
+}
+
+/** A PoE 2 type's currencies for the running pass, sampled and recorded only when the pass has not settled them. */
+async function passCurrencies(args: {
+  league: LeagueRef;
+  pending: PendingStashType;
+  divinePerExalted: ReadonlyMap<IsoDay, Rate>;
+  readHistory: ReadHistory;
+  store: StashStore;
+}): Promise<TypeCurrencies> {
+  const { league, pending, store } = args;
+  if (pending.dayCurrencies !== null) {
+    return { answers: new Map(), currencies: pending.dayCurrencies };
+  }
+  const sampled = await sampledCurrencies(args);
+  await store.recordDayCurrencies({
+    league,
+    type: pending.type,
+    currencies: sampled.currencies,
+  });
+  return sampled;
 }
 
 /** `answer` with each point priced; dropping a point drops the etag, so no later "unchanged" stands for a day never stored. */
 function pricedAnswer(
   answer: Conditional<readonly StashPoint[]>,
-  currencyOn: TypeCurrencies["currencyOn"],
+  currencyOn: (day: IsoDay) => ItemId | undefined,
 ): Conditional<readonly PricedStashPoint[]> {
   if (answer.kind === "unchanged") return answer;
   const value = answer.value.flatMap((point) => {
@@ -100,13 +121,21 @@ async function syncStashType(args: {
   const { type, pricedIn, items } = pending;
   const readHistory: ReadHistory = ({ itemId, etag }) =>
     client.stashHistory({ league, type, itemId, lastDay, etag });
-  const { answers, currencyOn }: TypeCurrencies =
+  const settled =
     divinePerExalted === null
-      ? { answers: new Map(), currencyOn: () => pricedIn }
-      : await sampledCurrencies({ pending, divinePerExalted, readHistory });
+      ? null
+      : await passCurrencies({
+          league,
+          pending,
+          divinePerExalted,
+          readHistory,
+          store,
+        });
+  const currencyOn = (day: IsoDay): ItemId | undefined =>
+    settled === null ? pricedIn : settled.currencies.get(day);
   for (const { itemId, etag } of items) {
     const history =
-      answers.get(itemId) ?? (await readHistory({ itemId, etag }));
+      settled?.answers.get(itemId) ?? (await readHistory({ itemId, etag }));
     await store.recordStashItem({
       league,
       type,
@@ -124,7 +153,8 @@ async function syncStashType(args: {
  * written. A League with a running pass resumes it without reading any overview. Either way the history
  * of each pending item is then read and recorded, and the pass completed. In PoE 1 every day is recorded
  * against its type's currency. In PoE 2 that currency holds for the latest day only, so a sample of each
- * type's pending items is read first, without etags, to settle the currency of each day; a day left
+ * type's pending items is read first, without etags, to settle the currency of each day, once per pass: a resumed
+ * pass prices against the stored ones. A day left
  * unsettled is not recorded, and its item is recorded without an etag, so its next pass reads the whole history again.
  * A League whose pass is complete is left alone, as is an ended League with no stored last day, whose
  * history's days could not be dated. Any failed request rejects and ends the run.
