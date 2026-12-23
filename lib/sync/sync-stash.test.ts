@@ -865,6 +865,107 @@ test("a second Stash pass over a League stores each day of an item once, with th
   ]);
 });
 
+test("a second PoE 2 Stash pass stores the days poe.ninja served since the first pass, each against the currency settled for it", async () => {
+  const league = { realm: "poe2", name: "HC Runes of Aldur" } as const;
+  const type = "UniqueWeapons";
+  const firstDay = "2026-12-01";
+  const firstPassDay = "2026-12-05";
+  const lastExaltedDay = "2026-12-06";
+  const secondPassDay = "2026-12-08";
+  const exaltedPerDivine = [78, 79, 80.5, 80, 81, 80, 79.5, 81];
+  const weapons = [
+    {
+      id: 1,
+      name: "Steady Bow",
+      divinePrices: [2, 2.2, 2.1, 2.3, 2.2, 2.4, 2.3, 2.1],
+    },
+    {
+      id: 2,
+      name: "Cheap Bow",
+      divinePrices: [0.05, 0.055, 0.05, 0.046, 0.05, 0.053, 0.05, 0.047],
+    },
+    {
+      id: 3,
+      name: "Steady Mace",
+      divinePrices: [0.4, 0.38, 0.42, 0.45, 0.41, 0.39, 0.36, 0.4],
+    },
+  ];
+  const stashOver = (
+    days: number,
+    poe2PricedIn: "divine" | "exalted",
+  ): Record<string, StashTypeEconomy> => ({
+    ...leagueStashEconomy("poe2", STASH_TYPES.poe2, { days }),
+    [type]: {
+      overview: stashOverview(
+        "poe2",
+        weapons.map(({ id, name }) => ({ id, name })),
+        { poe2PricedIn },
+      ),
+      histories: Object.fromEntries(
+        weapons.map(({ id, divinePrices }) => [
+          String(id),
+          switchingStashHistory(divinePrices.slice(0, days), {
+            firstDay,
+            lastExaltedDay,
+            exaltedPerDivine: exaltedPerDivine.slice(0, days),
+          }),
+        ]),
+      ),
+    },
+  });
+  const servedWith = (
+    days: number,
+    stash: Record<string, StashTypeEconomy>,
+  ): PoeNinjaScenario => ({
+    poe2: {
+      indexState: {
+        economyLeagues: [indexStateLeague("poe2", league.name)],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        [league.name]: leagueEconomy("poe2", REALM_TYPES.poe2, {
+          firstDay,
+          days,
+          dailyRatesByItem: {
+            exalted: {
+              byPair: {
+                divine: exaltedPerDivine.slice(0, days).map((rate) => 1 / rate),
+              },
+            },
+          },
+        }),
+      },
+      stash: { [league.name]: stash },
+    },
+  });
+
+  await syncExchangeThenStash({
+    realm: league.realm,
+    scenario: servedWith(5, stashOver(5, "exalted")),
+    at: `${firstPassDay}T12:00:00Z`,
+  });
+  const secondStash = stashOver(8, "divine");
+  await syncExchangeThenStash({
+    realm: league.realm,
+    scenario: servedWith(8, secondStash),
+    at: `${secondPassDay}T12:00:00Z`,
+  });
+
+  const stored = (await storedStashHistory(league)).filter(
+    (row) => row.type === type,
+  );
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(
+      { [type]: secondStash[type] },
+      {
+        pair: (_, day) => (day <= lastExaltedDay ? "exalted" : "divine"),
+        countedFrom: secondPassDay,
+      },
+    ).sort(byHistoryKey),
+  );
+});
+
 test("a second Stash pass requests no history for an item poe.ninja no longer lists and leaves it out of the pass's total, and a later pass that lists the item again requests its history again", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
   const type = "UniqueArmour";
