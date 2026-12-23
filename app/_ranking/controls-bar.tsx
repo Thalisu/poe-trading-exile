@@ -39,8 +39,7 @@ type SharedChange = Extract<
   { kind: "base" | "up-to" | "check" | "uncheck" }
 >;
 type ExchangeChange =
-  | SharedChange
-  | Extract<SelectionChange, { kind: "type" | "low-volume" }>;
+  SharedChange | Extract<SelectionChange, { kind: "type" | "low-volume" }>;
 type StashChange =
   | SharedChange
   | Extract<StashSelectionChange, { kind: "type" | "few-listings" }>;
