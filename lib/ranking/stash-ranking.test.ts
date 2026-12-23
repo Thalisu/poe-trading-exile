@@ -479,3 +479,70 @@ test("ranks each variant of one name as its own row, with its variant beside the
     },
   );
 });
+
+test("starts the Change and series of a Stash item first listed after Day 0 at its first data point, answering the League days before it as no data, and carries its first League day", async () => {
+  const scenario = dawnScenario({
+    divineInChaos: [100, 125, 200, 400, 50],
+    items: [
+      {
+        id: 1001,
+        name: "Starforge",
+        chaosPrices: [null, null, 400, null, 250],
+        listings: [0, 0, 20, 0, 30],
+      },
+      {
+        id: 1002,
+        name: "Voidforge",
+        chaosPrices: [100, 250, 400, 800, 150],
+        listings: [10, 20, 30, 40, 50],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const answer = await readStash({
+        reader,
+        query: {
+          realm,
+          base: "divine",
+          type,
+          leagues: { kind: "some", rankBy: dawn, others: [] },
+          upTo: leagueDay(4),
+          fewListings: "shown",
+          listingFloor: averageListings(0),
+        },
+        item: undefined,
+      });
+
+      expect(answer.kind).toBe("ranked");
+      if (answer.kind !== "ranked") return;
+      const rowOf = (name: string) => {
+        const row = [...answer.risers, ...answer.fallers].find(
+          ({ item }) => item.name === name,
+        );
+        return (
+          row && { start: row.start, change: row.change, series: row.series }
+        );
+      };
+      expect({
+        late: rowOf("Starforge"),
+        fromDayZero: rowOf("Voidforge")?.start,
+      }).toEqual({
+        late: {
+          start: { kind: "late", first: 2 },
+          change: expect.closeTo(1.5),
+          series: [
+            { kind: "no-data", day: 0 },
+            { kind: "no-data", day: 1 },
+            { kind: "rate", day: 2, rate: expect.closeTo(2) },
+            { kind: "no-data", day: 3 },
+            { kind: "rate", day: 4, rate: expect.closeTo(5) },
+          ],
+        },
+        fromDayZero: { kind: "day-zero" },
+      });
+    },
+  );
+});
