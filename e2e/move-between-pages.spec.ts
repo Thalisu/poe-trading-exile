@@ -1,8 +1,18 @@
-import type { AddressParams } from "@/lib/ranking/address";
-import { navbarLinks } from "@/lib/site/realm-pages";
+import {
+  readAddress,
+  realmSwitchHref,
+  type AddressParams,
+} from "@/lib/ranking/address";
+import { navbarLinks, realmPagePath } from "@/lib/site/realm-pages";
 import { dayZeros } from "./data/day-zero";
-import { daily, known, leagueWithItems } from "./data/league";
+import {
+  daily,
+  known,
+  leagueWithItems,
+  oneRiserOneFaller,
+} from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { CardsPage } from "./pages/cards.page";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
 test("the Exchange link from the Exchange page left at a full selection in Chaos opens it at its defaults in Chaos, and going back returns the selection it had", async ({
@@ -129,6 +139,99 @@ test("the Exchange link from the Exchange page left at a full selection in Chaos
         ],
         fallers: [{ item: "item-2", change: "-75%" }],
       });
+    },
+  );
+});
+
+test("the Realm switch's address from PoE 1's Cards page in Chaos, its address still holding a type, an \"Up to day\" and low volume shown, opens PoE 2's Exchange page at its defaults in Chaos", async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const [currentDay, previousDay] = dayZeros(2);
+  const ranking = new RankingPage(page);
+  const cards = new CardsPage(page);
+
+  // Every setting left in the Cards address would show if it crossed over: the current League runs to League day 7 and its
+  // items move again on day 7, item-2 trades under the volume floor, and item-3 is the one item of the type left behind.
+  // Chaos stays at a hundredth of a Divine, so the Chaos Base currency ranks them.
+  const poe2 = [
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 4,
+      synced: 4,
+      start: known(currentDay),
+      types: ["Currency", "Currency", "Currency", "Runes"],
+      histories: [
+        daily([1, 1, 1, 2, 2, 2, 2, 3]),
+        daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.25]),
+        daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.2], 5),
+        daily([1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2.5]),
+      ],
+      secondaryHistory: daily([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]),
+    }),
+    leagueWithItems({
+      realm: "poe2",
+      standing: "ended",
+      listed: 2,
+      synced: 2,
+      start: known(previousDay),
+      histories: oneRiserOneFaller,
+      secondaryHistory: daily([0.01, 0.01, 0.01, 0.01]),
+    }),
+  ] as const;
+
+  await withSoleLeagues(
+    poe2,
+    "PoE 2 default",
+    async ([poe2Current, poe2Previous]) => {
+      const cardsAddress = `${realmPagePath({ realm: "poe1", page: "cards" })}?base=chaos&type=Runes&upTo=7&lowVolume=shown`;
+      await page.goto(cardsAddress);
+      await expect(cards.heading).toBeVisible();
+      await ranking.untilInteractive();
+      await expect(
+        page,
+        "the Cards address still holds the settings the switch has to leave behind",
+      ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsAddress);
+
+      const params: AddressParams = Object.fromEntries(
+        new URL(page.url()).searchParams,
+      );
+      await page.goto(
+        realmSwitchHref({
+          from: { realm: "poe1", page: "cards" },
+          to: "poe2",
+          address: readAddress(params),
+        }),
+      );
+      await ranking.untilInteractive();
+
+      // PoE 2's defaults in Chaos: its first type, the current League ranked over the previous one, up to League day 3, low
+      // volume hidden.
+      await expect(ranking.typeSelect).toHaveValue("Currency");
+      await ranking.expectSelection({
+        base: "Chaos",
+        upToDay: 3,
+        lowVolumeShown: false,
+        rankBy: poe2Current.name,
+        leagues: [poe2Current.name, poe2Previous.name],
+        itemsMatching: "item-",
+        risers: [{ item: "item-0", change: "+100%" }],
+        fallers: [{ item: "item-1", change: "-50%" }],
+      });
+      await expect(
+        page.getByRole("complementary"),
+        "no overview open on the page the switch opened",
+      ).toHaveCount(0);
+      await expect(
+        ranking.selectedRows,
+        "no row selected on the page the switch opened",
+      ).toHaveCount(0);
+      const opened = new URL(page.url());
+      expect(
+        { path: opened.pathname, query: [...opened.searchParams] },
+        "the switch's address is PoE 2's Exchange page with the Base currency and nothing else of the Cards address",
+      ).toEqual({ path: "/poe2", query: [["base", "chaos"]] });
     },
   );
 });
