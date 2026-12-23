@@ -13,6 +13,7 @@ import type { LeagueName, Realm } from "@/lib/economy/types";
 import {
   syncStatusAnswerSchema,
   syncStatusPath,
+  type DataAge,
   type DataVersion,
   type LeagueStatus,
   type LeagueItems,
@@ -20,7 +21,7 @@ import {
   type NewerData,
   type StashItems,
 } from "@/lib/sync-status/contract";
-import { itemsOn, type PageSelection } from "./market";
+import { ageOn, itemsOn, type PageSelection } from "./market";
 import "./sync-status.css";
 
 /** How often the page asks the store how far each League got; the worker writes about one item a second while it runs. */
@@ -96,16 +97,25 @@ export function SyncStatusProvider(props: {
   );
 }
 
-/** The latest polled status of `league` and how far the items this page ranks are captured there, or undefined when the store does not list it. */
+type PageLeagueStatus = Pick<LeagueStatus, "standing"> & {
+  readonly items: LeagueItems | StashItems;
+  readonly age: DataAge;
+};
+
+/** The latest polled status of `league` for what this page ranks, or undefined when the store does not list it. */
 export function useLeagueStatus(
   league: LeagueName,
-):
-  | { readonly status: LeagueStatus; readonly items: LeagueItems | StashItems }
-  | undefined {
+): PageLeagueStatus | undefined {
   const { leagues, market } = use(SyncStatusContext);
   if (leagues.kind === "none") return undefined;
   const status = leagues.leagues.find((entry) => entry.league === league);
-  return status && { status, items: itemsOn(market, status) };
+  return (
+    status && {
+      standing: status.standing,
+      items: itemsOn(market, status),
+      age: ageOn(market, status),
+    }
+  );
 }
 
 /**

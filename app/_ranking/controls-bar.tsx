@@ -316,8 +316,8 @@ function LeagueCheck(props: {
   onToggle: (name: LeagueName, checked: boolean) => void;
 }) {
   const { league, checked, onToggle } = props;
-  const synced = useLeagueStatus(league);
-  const progress = synced === undefined ? null : progressLabel(synced.items);
+  const status = useLeagueStatus(league);
+  const progress = status === undefined ? null : progressLabel(status.items);
   const noteId = useId();
   return (
     <label className="check">

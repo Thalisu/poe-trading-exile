@@ -7,6 +7,7 @@ import type {
 } from "@/lib/ranking/contract";
 import type { StashAnswer, StashSelection } from "@/lib/ranking/stash-contract";
 import type {
+  DataAge,
   LeagueItems,
   LeagueStatus,
   StashItems,
@@ -48,6 +49,17 @@ export function itemsOn(
   status: LeagueStatus,
 ): LeagueItems | StashItems {
   return market === "stash" ? status.stash : status.items;
+}
+
+/** How old a League's data of the page's market is; the Stash counts from the end of its last full pass, whatever pass runs now. */
+export function ageOn(
+  market: PageSelection["market"],
+  { stash, age }: LeagueStatus,
+): DataAge {
+  if (market === "exchange") return age;
+  return stash.kind === "synced"
+    ? { kind: "aged", ms: stash.ms }
+    : { kind: "none" };
 }
 
 /** The page's address with `item`'s overview open, or with none open. */
