@@ -3,6 +3,7 @@ import { realmLeagueNames } from "./backend/leagues";
 import { expect, test } from "./fixtures/league-store";
 import { CardsPage } from "./pages/cards.page";
 import { recordDataRequests } from "./pages/data-requests";
+import { Navbar } from "./pages/navbar.page";
 import { NotFoundPage } from "./pages/not-found.page";
 import { RankingPage } from "./pages/ranking.page";
 
@@ -121,4 +122,37 @@ test("PoE 1's Cards page opened in Chaos keeps base=chaos in its address once it
     page,
     `${cardsInChaos} keeps its address, Base currency included, once loaded`,
   ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsInChaos);
+});
+
+test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page under the navbar, with Cards the one page marked and the address still in Chaos", async ({
+  page,
+}) => {
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+  const cards = new CardsPage(page);
+  const exchangeInChaos = `${realmPagePath({ realm: "poe1", page: "exchange" })}?base=chaos`;
+  const cardsInChaos = `${realmPagePath({ realm: "poe1", page: "cards" })}?base=chaos`;
+
+  // Chaos is not the default Base currency, so an address that dropped the trader's choice would show.
+  await page.goto(exchangeInChaos);
+  await ranking.untilInteractive();
+  await expect(
+    navbar.pageLinks,
+    "the navbar on PoE 1's Exchange page lists PoE 1's pages",
+  ).toHaveText(["Exchange", "Stash", "Cards"]);
+
+  await navbar.pageLink("Cards").click();
+
+  await expect(
+    cards.heading,
+    "pressing Cards opens the Cards page",
+  ).toBeVisible();
+  await ranking.layout.expectUnderNavbar(cards.heading, "the Cards page");
+  await expect(
+    page,
+    "the Cards page opens with the Base currency kept",
+  ).toHaveURL(cardsInChaos);
+  // A page link under the pointer shows an underline of its own, so the pointer leaves the one just pressed.
+  await page.mouse.move(0, 0);
+  await navbar.expectCurrentPage("Cards");
 });
