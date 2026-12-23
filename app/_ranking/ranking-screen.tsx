@@ -35,6 +35,7 @@ export async function RankingScreen(props: {
 
   return (
     <RankingFrame
+      market="exchange"
       realm={query.realm}
       status={status}
       controls={<ControlsBar selection={selection} />}

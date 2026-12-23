@@ -6,6 +6,11 @@ import type {
   RankingSelection,
 } from "@/lib/ranking/contract";
 import type { StashAnswer, StashSelection } from "@/lib/ranking/stash-contract";
+import type {
+  LeagueItems,
+  LeagueStatus,
+  StashItems,
+} from "@/lib/sync-status/contract";
 
 type StashRanked = Extract<StashAnswer, { kind: "ranked" }>;
 
@@ -36,6 +41,14 @@ export function itemLabel(item: AnyRow["item"]): string {
 export type PageSelection =
   | { readonly market: "exchange"; readonly selection: RankingSelection }
   | { readonly market: "stash"; readonly selection: StashSelection };
+
+/** How far a League's items of the page's market are captured: the Stash is synced apart from the Exchange. */
+export function itemsOn(
+  market: PageSelection["market"],
+  status: LeagueStatus,
+): LeagueItems | StashItems {
+  return market === "stash" ? status.stash : status.items;
+}
 
 /** The page's address with `item`'s overview open, or with none open. */
 export function overviewHref(

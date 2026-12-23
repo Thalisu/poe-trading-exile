@@ -1,7 +1,11 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
 import type { EconomyType, StashType } from "@/lib/economy/realms";
 import type { LeagueName, Realm } from "@/lib/economy/types";
-import type { DataAge, LeagueItems } from "@/lib/sync-status/contract";
+import type {
+  DataAge,
+  LeagueItems,
+  StashItems,
+} from "@/lib/sync-status/contract";
 
 /** The Leagues picker's popover, which the empty ranking opens as well as the controls bar. */
 export const LEAGUE_PICKER_ID = "league-picker";
@@ -71,7 +75,7 @@ export function formatRate(value: number): string {
 }
 
 /** "{done}/{total} items synced" for a League still filling; nothing once every item is synced or before any is found. */
-export function progressLabel(items: LeagueItems): string | null {
+export function progressLabel(items: LeagueItems | StashItems): string | null {
   return items.kind === "filling"
     ? `${items.done}/${items.total} items synced`
     : null;

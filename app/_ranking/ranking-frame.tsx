@@ -4,6 +4,7 @@ import type { RankingAnswer, Selection } from "@/lib/ranking/contract";
 import type { StashAnswer } from "@/lib/ranking/stash-contract";
 import type { SyncStatus } from "@/lib/sync-status/sync-status";
 import { baseUnsyncedNote, LEAGUE_PICKER_ID, typeLabel } from "./format";
+import { itemsOn, type PageSelection } from "./market";
 import { RankByTabs, type RankByTabLink } from "./rank-by-tabs";
 import { NewDataNotice, SyncStatusProvider } from "./sync-status";
 import "./ranking-screen.css";
@@ -13,6 +14,7 @@ import "./ranking-screen.css";
  * there are no tables when there are none. `children` is the ranking itself, shown only while `answer` holds one.
  */
 export function RankingFrame(props: {
+  market: PageSelection["market"];
   realm: Realm;
   status: SyncStatus;
   controls: ReactNode;
@@ -21,7 +23,8 @@ export function RankingFrame(props: {
   answer: RankingAnswer | StashAnswer;
   children: ReactNode;
 }) {
-  const { realm, status, controls, tabs, leagues, answer, children } = props;
+  const { market, realm, status, controls, tabs } = props;
+  const { leagues, answer, children } = props;
   const rankBy = leagues.kind === "some" ? leagues.rankBy : undefined;
   const rankByStatus =
     status.leagues.kind === "some"
@@ -30,6 +33,7 @@ export function RankingFrame(props: {
 
   return (
     <SyncStatusProvider
+      market={market}
       realm={realm}
       shown={status.version}
       leagues={status.leagues}
@@ -55,7 +59,8 @@ export function RankingFrame(props: {
         />
       ) : answer.kind === "ranked" && rankBy !== undefined ? (
         <>
-          {rankByStatus?.items.kind === "filling" ? (
+          {rankByStatus !== undefined &&
+          itemsOn(market, rankByStatus).kind === "filling" ? (
             <p className="sync-note">
               Ranking incomplete: {rankBy} is still syncing.
             </p>

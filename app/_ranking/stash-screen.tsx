@@ -28,6 +28,7 @@ export async function StashScreen(props: {
 
   return (
     <RankingFrame
+      market="stash"
       realm={query.realm}
       status={status}
       controls={<StashControlsBar selection={selection} />}

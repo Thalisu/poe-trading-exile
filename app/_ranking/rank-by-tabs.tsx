@@ -42,10 +42,11 @@ function TabPending() {
  * old its data is instead, the age itself signalling a worker that stopped.
  */
 function useSyncLabel(league: LeagueName): string | null {
-  const status = useLeagueStatus(league);
-  if (status === undefined) return null;
+  const synced = useLeagueStatus(league);
+  if (synced === undefined) return null;
+  const { status, items } = synced;
   return (
-    progressLabel(status.items) ??
+    progressLabel(items) ??
     (status.standing === "current" ? ageLabel(status.age) : null)
   );
 }

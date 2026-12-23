@@ -15,9 +15,12 @@ import {
   syncStatusPath,
   type DataVersion,
   type LeagueStatus,
+  type LeagueItems,
   type Leagues,
   type NewerData,
+  type StashItems,
 } from "@/lib/sync-status/contract";
+import { itemsOn, type PageSelection } from "./market";
 import "./sync-status.css";
 
 /** How often the page asks the store how far each League got; the worker writes about one item a second while it runs. */
@@ -25,7 +28,10 @@ const POLL_MS = 10_000;
 
 type Polled = { readonly leagues: Leagues; readonly newerData: NewerData };
 
-const SyncStatusContext = createContext<Polled>({
+const SyncStatusContext = createContext<
+  Polled & { readonly market: PageSelection["market"] }
+>({
+  market: "exchange",
   leagues: { kind: "none" },
   newerData: { kind: "none" },
 });
@@ -35,12 +41,13 @@ const SyncStatusContext = createContext<Polled>({
  * never touches the tables: it only learns that newer data exists, and the tables re-rank when the actor asks for it.
  */
 export function SyncStatusProvider(props: {
+  market: PageSelection["market"];
   realm: Realm;
   shown: DataVersion;
   leagues: Leagues;
   children: ReactNode;
 }) {
-  const { realm, shown, leagues, children } = props;
+  const { market, realm, shown, leagues, children } = props;
   const [polled, setPolled] = useState<Polled>({
     leagues,
     newerData: { kind: "none" },
@@ -82,15 +89,23 @@ export function SyncStatusProvider(props: {
     };
   }, [realm, shown]);
 
-  return <SyncStatusContext value={polled}>{children}</SyncStatusContext>;
+  return (
+    <SyncStatusContext value={{ ...polled, market }}>
+      {children}
+    </SyncStatusContext>
+  );
 }
 
-/** The latest polled status of `league`, or undefined when the store does not list it. */
-export function useLeagueStatus(league: LeagueName): LeagueStatus | undefined {
-  const { leagues } = use(SyncStatusContext);
-  return leagues.kind === "some"
-    ? leagues.leagues.find((entry) => entry.league === league)
-    : undefined;
+/** The latest polled status of `league` and how far the items this page ranks are captured there, or undefined when the store does not list it. */
+export function useLeagueStatus(
+  league: LeagueName,
+):
+  | { readonly status: LeagueStatus; readonly items: LeagueItems | StashItems }
+  | undefined {
+  const { leagues, market } = use(SyncStatusContext);
+  if (leagues.kind === "none") return undefined;
+  const status = leagues.leagues.find((entry) => entry.league === league);
+  return status && { status, items: itemsOn(market, status) };
 }
 
 /**
