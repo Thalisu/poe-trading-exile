@@ -1287,6 +1287,57 @@ test("an ended League whose Stash pass is complete is never requested again, whi
   expect(stashRequests(lastRun)).toEqual([]);
 }, 60_000);
 
+test("an ended League with no Exchange history stored gets no stash request in a run, while the other Leagues get theirs", async () => {
+  const undated = "Affliction";
+  const poe1 = servedLeagues("poe1", {
+    current: ["Covens"],
+    ended: [undated, "Mirage"],
+  });
+  const withoutHistories = Object.fromEntries(
+    Object.entries(poe1.economies[undated]).map(([type, { overview }]) => [
+      type,
+      { overview, details: {} },
+    ]),
+  );
+
+  const requests = await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: {
+      poe1: {
+        ...poe1,
+        economies: { ...poe1.economies, [undated]: withoutHistories },
+      },
+    },
+    at: "2026-12-05T12:00:00Z",
+  });
+
+  const store = connectStashStore({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    const states = await store.stashStates({ realms: ["poe1"] });
+    expect(
+      states.map(({ league: { name }, standing, lastDay }) => ({
+        name,
+        standing,
+        lastDay,
+      })),
+    ).toEqual([
+      { name: undated, standing: "ended", lastDay: null },
+      { name: "Covens", standing: "current", lastDay: "2026-12-05" },
+      { name: "Mirage", standing: "ended", lastDay: "2026-12-05" },
+    ]);
+  } finally {
+    await store.close();
+  }
+
+  const leaguesAskedForStash = new Set(
+    requests
+      .map(({ url }) => new URL(url))
+      .filter(({ pathname }) => pathname.includes("/stash/"))
+      .map(({ searchParams }) => searchParams.get("league")),
+  );
+  expect([...leaguesAskedForStash]).toEqual(["Covens", "Mirage"]);
+}, 60_000);
+
 test.each<{
   realm: Realm;
   pair: string;
