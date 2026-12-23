@@ -16,7 +16,7 @@ import { CardsPage } from "./pages/cards.page";
 import { Navbar } from "./pages/navbar.page";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
-test("the Exchange link from the Exchange page left at a full selection in Chaos opens it at its defaults in Chaos, and going back returns the selection it had", async ({
+test("pressing Cards and then Exchange from the Exchange page left at a full selection in Chaos opens each marked and in Chaos, the Exchange page at its defaults, and going back returns the selection it had", async ({
   page,
   withSoleLeagues,
 }) => {
@@ -30,6 +30,8 @@ test("the Exchange link from the Exchange page left at a full selection in Chaos
   const item3 = daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.2], 5);
   const chaosAtAHundredth = chaosAtAHundredthOver(8);
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+  const cards = new CardsPage(page);
 
   // Held alone, since the defaults read every PoE 1 League and another flow's could take them over. Both are current, so the
   // default is A alone, the one with the latest Day 0, ranked by itself.
@@ -79,18 +81,28 @@ test("the Exchange link from the Exchange page left at a full selection in Chaos
         (url) => url.searchParams.get("rankBy") === leagueB.name,
       );
 
-      const leftAt = new URL(page.url()).searchParams;
-      const params: AddressParams = Object.fromEntries(
-        [...new Set(leftAt.keys())].map((key) => [key, leftAt.getAll(key)]),
-      );
-      const exchangeLink = navbarLinks({ realm: "poe1", params }).find(
-        ({ ref }) => ref.page === "exchange",
-      );
-      if (exchangeLink === undefined)
-        throw new Error("expected an Exchange link in the PoE 1 navbar");
+      await ranking.itemRow("Risers", "item-1").click();
+      await expect(page).toHaveURL((url) => url.searchParams.has("item"));
+      await ranking.expectOverviewOn("Risers", "item-1", "the click");
 
-      await page.goto(exchangeLink.href);
-      await ranking.untilInteractive();
+      await navbar.pageLink("Cards").click();
+      await expect(
+        cards.heading,
+        "pressing Cards opens the Cards page",
+      ).toBeVisible();
+      await navbar.expectCurrentPage("Cards");
+      // The Cards page shows no price yet, so its address is the one place that tells which selection reached it.
+      await expect(
+        page,
+        "the Cards page opens with the Base currency and nothing else of the selection",
+      ).toHaveURL("/poe1/cards?base=chaos");
+
+      await navbar.pageLink("Exchange").click();
+      await expect(
+        ranking.heading,
+        "pressing Exchange opens the Exchange page",
+      ).toBeVisible();
+      await navbar.expectCurrentPage("Exchange");
 
       // PoE 1's defaults over the two Leagues, in Chaos: A alone ranked by itself, up to League day 3, low volume hidden.
       const defaultsInChaos: ExpectedSelection = {
@@ -109,22 +121,26 @@ test("the Exchange link from the Exchange page left at a full selection in Chaos
       await ranking.expectSelection(defaultsInChaos);
       await expect(
         page.getByRole("complementary"),
-        "no overview open on the page the link opened",
+        "no overview open on the Exchange page the press opened",
       ).toHaveCount(0);
       await expect(
         ranking.selectedRows,
-        "no row selected on the page the link opened",
+        "no row selected on the Exchange page the press opened",
       ).toHaveCount(0);
-      const opened = new URL(page.url());
-      expect(
-        { path: opened.pathname, query: [...opened.searchParams] },
-        "the link's address carries the Base currency and nothing else of the selection",
-      ).toEqual({ path: "/poe1", query: [["base", "chaos"]] });
+      await expect(
+        page,
+        "the Exchange page opens with the Base currency and nothing else of the selection",
+      ).toHaveURL("/poe1?base=chaos");
 
+      await page.goBack();
+      await expect(cards.heading).toBeVisible();
       await page.goBack();
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("rankBy") === leagueB.name,
       );
+      await ranking.expectOverviewOn("Risers", "item-1", "going back");
+      // An open overview takes the place of the tables' sparkline column, which expectSelection reads the Window from.
+      await ranking.overviewPanel.overviewCloseButton("item-1").click();
       // The selection built above: both Leagues ranked by B in Chaos up to League day 7, low volume shown.
       await ranking.expectSelection({
         base: "Chaos",
