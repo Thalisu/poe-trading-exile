@@ -8,7 +8,10 @@ export type HorizontalBox = { readonly x: number; readonly width: number };
 /** Where the ranking screen lays out its tables, the overview beside them and the notes above them, read from their boxes. */
 export class RankingLayout {
   constructor(
-    private readonly ranking: Pick<RankingPage, "table" | "tablesColumn">,
+    private readonly ranking: Pick<
+      RankingPage,
+      "controls" | "navbar" | "table" | "tablesColumn"
+    >,
   ) {}
 
   /** Where the column holding the Risers and Fallers tables spans across the screen. Reads the box once, so it needs a settle point first. */
@@ -107,5 +110,23 @@ export class RankingLayout {
       above.y + above.height,
       "the element ends above the Fallers table",
     ).toBeLessThanOrEqual(fallers.y);
+  }
+
+  /**
+   * Asserts the ranking stands clear of the navbar: the navbar ends above the ranking controls, and the controls end above
+   * the Risers and Fallers tables. Reads the boxes once, so it needs a settle point first.
+   */
+  async expectBelowNavbar(): Promise<void> {
+    const [navbar, controls] = await Promise.all([
+      this.ranking.navbar.boundingBox(),
+      this.ranking.controls.boundingBox(),
+    ]);
+    if (navbar === null || controls === null)
+      throw new Error("The navbar or the ranking controls have no box");
+    expect(
+      navbar.y + navbar.height,
+      "the navbar ends above the ranking controls",
+    ).toBeLessThanOrEqual(controls.y);
+    await this.expectAboveTables(this.ranking.controls);
   }
 }
