@@ -40,7 +40,7 @@ type ServedStashItem = {
 };
 
 /** `realm` with one current League, `league`, whose stash `type` lists exactly `items`. */
-function oneLeagueScenario({
+function stashLeagueScenario({
   realm,
   league,
   type,
@@ -93,7 +93,7 @@ function dawnScenario({
   divineInChaos: readonly number[];
   items: readonly ServedStashItem[];
 }): PoeNinjaScenario {
-  return oneLeagueScenario({
+  return stashLeagueScenario({
     realm,
     league: "Dawn",
     type,
@@ -219,7 +219,7 @@ test("gives the Change of a PoE 2 Stash item whose days are priced in different 
     { id: 2, name: "Steady Mace", divinePrices: [2, 2.1, 2, 2.2, 2.1, 2] },
     { id: 3, name: "Steady Staff", divinePrices: [7, 7.2, 7.1, 7, 6.9, 7] },
   ];
-  const scenario = oneLeagueScenario({
+  const scenario = stashLeagueScenario({
     realm: "poe2",
     league,
     type: "UniqueWeapons",
@@ -277,6 +277,126 @@ test("gives the Change of a PoE 2 Stash item whose days are priced in different 
           { kind: "rate", day: 3, rate: expect.closeTo(40) },
           { kind: "rate", day: 4, rate: expect.closeTo(30) },
         ],
+      });
+    },
+  );
+});
+
+test("leaves Stash items under the Listing floor out of both tables by default, and with few listings shown places them at their rank, each marked as under the floor", async () => {
+  const scenario = dawnScenario({
+    divineInChaos: [100, 100, 100, 100, 100],
+    items: [
+      {
+        id: 1001,
+        name: "Thin top riser",
+        chaosPrices: [100, 200, 500, 500, 500],
+        listings: [1, 2, 3, 500, 500],
+      },
+      {
+        id: 1002,
+        name: "Riser at the floor",
+        chaosPrices: [100, 200, 300, 300, 300],
+        listings: [5, 15, 10, 1, 1],
+      },
+      {
+        id: 1003,
+        name: "Riser over the floor on its last day only",
+        chaosPrices: [100, 150, 200, 200, 200],
+        listings: [1, 1, 22, 500, 500],
+      },
+      {
+        id: 1004,
+        name: "Busy riser",
+        chaosPrices: [100, 120, 150, 150, 150],
+        listings: [30, 40, 50, 1, 1],
+      },
+      {
+        id: 1005,
+        name: "Thin top faller",
+        chaosPrices: [100, 50, 10, 10, 10],
+        listings: [2, 1, 1, 500, 500],
+      },
+      {
+        id: 1006,
+        name: "Busy faller",
+        chaosPrices: [100, 80, 50, 50, 50],
+        listings: [30, 40, 50, 1, 1],
+      },
+      {
+        id: 1007,
+        name: "Faller over the floor on Day 0 only",
+        chaosPrices: [100, 90, 70, 70, 70],
+        listings: [22, 1, 1, 500, 500],
+      },
+      {
+        id: 1008,
+        name: "Busy slow faller",
+        chaosPrices: [100, 95, 90, 90, 90],
+        listings: [30, 40, 50, 1, 1],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const tablesWith = async (fewListings: "hidden" | "shown") => {
+        const answer = await readStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [] },
+            upTo: leagueDay(2),
+            fewListings,
+            listingFloor: averageListings(10),
+          },
+          item: undefined,
+        });
+        if (answer.kind !== "ranked") return answer;
+        const rowsOf = (rows: typeof answer.risers) =>
+          rows.map(({ item, rank, mark }) => ({ name: item.name, rank, mark }));
+        return {
+          risers: rowsOf(answer.risers),
+          fallers: rowsOf(answer.fallers),
+        };
+      };
+      const low = { kind: "low" };
+      const normal = { kind: "normal" };
+
+      expect({
+        hidden: await tablesWith("hidden"),
+        shown: await tablesWith("shown"),
+      }).toEqual({
+        hidden: {
+          risers: [
+            { name: "Riser at the floor", rank: 1, mark: normal },
+            { name: "Busy riser", rank: 2, mark: normal },
+          ],
+          fallers: [
+            { name: "Busy faller", rank: 1, mark: normal },
+            { name: "Busy slow faller", rank: 2, mark: normal },
+          ],
+        },
+        shown: {
+          risers: [
+            { name: "Thin top riser", rank: 1, mark: low },
+            { name: "Riser at the floor", rank: 2, mark: normal },
+            {
+              name: "Riser over the floor on its last day only",
+              rank: 3,
+              mark: low,
+            },
+            { name: "Busy riser", rank: 4, mark: normal },
+          ],
+          fallers: [
+            { name: "Thin top faller", rank: 1, mark: low },
+            { name: "Busy faller", rank: 2, mark: normal },
+            { name: "Faller over the floor on Day 0 only", rank: 3, mark: low },
+            { name: "Busy slow faller", rank: 4, mark: normal },
+          ],
+        },
       });
     },
   );
