@@ -113,20 +113,28 @@ export class RankingLayout {
   }
 
   /**
+   * Asserts the navbar ends above where `element` starts; `name` names the element in the failure message. Reads the boxes
+   * once, so it needs a settle point first.
+   */
+  async expectUnderNavbar(element: Locator, name: string): Promise<void> {
+    const [navbar, under] = await Promise.all([
+      this.ranking.navbar.boundingBox(),
+      element.boundingBox(),
+    ]);
+    if (navbar === null || under === null)
+      throw new Error(`The navbar or ${name} has no box`);
+    expect(
+      navbar.y + navbar.height,
+      `the navbar ends above ${name}`,
+    ).toBeLessThanOrEqual(under.y);
+  }
+
+  /**
    * Asserts the ranking stands clear of the navbar: the navbar ends above the ranking controls, and the controls end above
    * the Risers and Fallers tables. Reads the boxes once, so it needs a settle point first.
    */
   async expectBelowNavbar(): Promise<void> {
-    const [navbar, controls] = await Promise.all([
-      this.ranking.navbar.boundingBox(),
-      this.ranking.controls.boundingBox(),
-    ]);
-    if (navbar === null || controls === null)
-      throw new Error("The navbar or the ranking controls have no box");
-    expect(
-      navbar.y + navbar.height,
-      "the navbar ends above the ranking controls",
-    ).toBeLessThanOrEqual(controls.y);
+    await this.expectUnderNavbar(this.ranking.controls, "the ranking controls");
     await this.expectAboveTables(this.ranking.controls);
   }
 }

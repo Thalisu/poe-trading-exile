@@ -13,16 +13,20 @@ import {
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { CardsPage } from "./pages/cards.page";
+import { Navbar } from "./pages/navbar.page";
 import { RankingPage } from "./pages/ranking.page";
 
 // The flows here share the local database's Realms; running them in order keeps one flow's seed out of another's answer.
 test.describe.configure({ mode: "default" });
 
-test("a first open with no League synced for the Realm says the first sync is on its way in place of the tables", async ({
+test("a first open with no League synced for the Realm says the first sync starts within 8 hours in place of the tables, under a navbar that still opens the Cards page and the other Realm", async ({
   page,
   withEmptyRealm,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+  const cards = new CardsPage(page);
 
   // The ranking flows seed poe1 too, so it is emptied only once their seeds are gone, and stays closed to new seeds while the page renders.
   await withEmptyRealm("poe1", async () => {
@@ -38,6 +42,34 @@ test("a first open with no League synced for the Realm says the first sync is on
     await expect(ranking.table("Risers")).toHaveCount(0);
     await expect(ranking.table("Fallers")).toHaveCount(0);
     await expect(ranking.noLeagueSynced).toBeVisible();
+    await ranking.layout.expectUnderNavbar(
+      ranking.noLeagueSynced,
+      "the note that no League is synced",
+    );
+
+    await navbar.pageLink("Cards").click();
+    await expect(page).toHaveURL((url) => url.pathname === "/poe1/cards");
+    await expect(
+      cards.heading,
+      "the Cards link opens the Cards page with no League synced",
+    ).toBeVisible();
+    await navbar.expectCurrentPage("Cards");
+
+    await navbar.pageLink("Exchange").click();
+    await expect(
+      ranking.noLeagueSynced,
+      "the Exchange link opens the empty Exchange page again",
+    ).toBeVisible();
+    await navbar.expectCurrentPage("Exchange");
+
+    // Other flows seed PoE 2 meanwhile, so only its address and the navbar are this flow's to read.
+    await ranking.segment("Realm", "PoE 2").click();
+    await expect(
+      page,
+      "the Realm switch opens PoE 2 from the empty Exchange page",
+    ).toHaveURL((url) => url.pathname === "/poe2");
+    await navbar.expectRealmSelected("PoE 2");
+    await navbar.expectCurrentPage("Exchange");
   });
 });
 

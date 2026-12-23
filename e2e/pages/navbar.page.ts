@@ -34,6 +34,11 @@ export class Navbar {
     });
   }
 
+  /** The link to `page` among the Realm's pages. */
+  pageLink(page: PageLabel): Locator {
+    return this.pages.getByRole("link", { name: page, exact: true });
+  }
+
   /** Asserts the Realm switch offers both Realms, with `selected` the one checked. */
   async expectRealmSelected(selected: "PoE 1" | "PoE 2"): Promise<void> {
     for (const realm of ["PoE 1", "PoE 2"] as const) {
