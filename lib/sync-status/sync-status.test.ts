@@ -9,8 +9,13 @@ import {
   readSyncStatus,
   respondSyncStatus,
 } from "@/lib/sync-status/sync-status";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
+import {
+  stashHistorySchema,
+  stashOverviewSchema,
+} from "@/lib/poe-ninja/stash-schemas";
 import { REFRESH_INTERVAL_MS, syncRealms } from "@/lib/sync/sync-realms";
 import { syncStash } from "@/lib/sync/sync-stash";
 import { STASH_REFRESH_INTERVAL_MS } from "@/lib/sync/stash-turns";
@@ -25,6 +30,8 @@ import {
   type PoeNinjaScenario,
   type Realm,
 } from "@/test/factories/poe-ninja";
+import { pricedDay } from "@/test/factories/priced-day";
+import { dawnScenario } from "@/test/factories/stash-leagues";
 import { fakeClock, type FakeClock } from "@/test/mocks/clock";
 import {
   cutCoreSecondaryDetails,
@@ -43,16 +50,18 @@ async function pollSyncStatus({
   reader,
   clock,
   realm,
+  market = "exchange",
   shown,
 }: {
   reader: ReturnType<typeof connectReader>;
   clock: FakeClock;
   realm: Realm;
+  market?: "exchange" | "stash";
   shown: DataVersion;
 }) {
   const response = await respondSyncStatus({
     request: new Request(
-      new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+      new URL(syncStatusPath({ realm, market, shown }), "http://localhost"),
     ),
     reader,
     clock,
@@ -77,11 +86,15 @@ test("a poll for a realm with no league in the store answers that there are no l
       reader,
       clock,
       realm: "poe2",
+      market: "exchange",
     });
 
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm: "poe2", shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm: "poe2", market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -150,10 +163,18 @@ test("a poll answers each league's synced items out of the items found: a league
     expect(mirage.synced).toBeGreaterThan(0);
     expect(mirage.synced).toBeLessThan(mirage.found);
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -232,10 +253,18 @@ test("a poll answers a league whose Day 0 is not known yet as waiting for its fi
       Necropolis: "unread",
     });
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -317,10 +346,18 @@ test("a poll answers each league's data age as the time on the clock since its d
 
     await clock.sleep(7 * 60_000);
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -367,6 +404,7 @@ test("a poll answers newer data available when the store's data changed since th
       reader,
       clock,
       realm,
+      market: "exchange",
     });
     await syncRealms({
       realms: [realm],
@@ -383,6 +421,7 @@ test("a poll answers newer data available when the store's data changed since th
       reader,
       clock,
       realm,
+      market: "exchange",
     });
     expect(await poll(shownAfterSync)).toMatchObject({
       newerData: { kind: "none" },
@@ -460,10 +499,18 @@ test("a poll during a league's first Stash pass answers its Stash items synced o
       syncStash({ realms: [realm], fetch, clock, store: stashStore }),
     ).rejects.toThrow(PoeNinjaError);
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -536,7 +583,12 @@ test("a poll answers a league that finished a full Stash pass as synced with the
   });
   const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
   const pollStash = async () => {
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const answer = await pollSyncStatus({ reader, clock, realm, shown });
     if (answer.leagues.kind !== "some")
       throw new Error(`expected leagues, got ${answer.leagues.kind}`);
@@ -626,7 +678,12 @@ test("Stash items synced into a league leave its Exchange item count, its data a
   };
   try {
     await syncRealms({ realms: [realm], fetch, clock, store });
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const before = await readCovens(shown);
     expect(before.exchange).toMatchObject({
       items: { kind: "synced" },
@@ -645,6 +702,107 @@ test("Stash items synced into a league leave its Exchange item count, its data a
     const after = await readCovens(shown);
     expect(after.stash).toMatchObject({ kind: "synced" });
     expect(after.exchange).toEqual(before.exchange);
+  } finally {
+    await reader.close();
+    await stashStore.close();
+    await store.close();
+  }
+});
+
+test("a Stash page's poll answers newer data available once the running Stash pass stores an item's history and again once that pass ends, while an Exchange page's poll keeps answering none", async () => {
+  const realm: Realm = "poe1";
+  const type = "UniqueWeapon";
+  const scenario = dawnScenario({
+    divineInChaos: [200, 201, 202, 203, 204],
+    items: [],
+  });
+  const overview = stashOverviewSchema({ realm }).parse(
+    stashOverview(realm, [{ id: 1001, name: "Listed Bow" }]),
+  );
+  const [{ itemId }] = overview.items;
+  const history = stashHistorySchema({
+    countedFrom: pricedDay("2026-12-05"),
+  }).parse([
+    { count: 20, value: 800, daysAgo: 1 },
+    { count: 21, value: 820, daysAgo: 0 },
+  ]);
+
+  const clock = fakeClock(Date.parse("2026-12-05T12:00:00Z"));
+  const { fetch } = fakePoeNinjaFetch({ scenario, clock });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const stashStore = connectStashStore({
+    databaseUrl: localSupabaseDatabaseUrl,
+  });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  const openPage = async (market: "exchange" | "stash") => {
+    const { version } = await readSyncStatus({ reader, clock, realm, market });
+    return version;
+  };
+  const newerDataFor = async (
+    market: "exchange" | "stash",
+    shown: DataVersion,
+  ) => {
+    const { newerData } = await pollSyncStatus({
+      reader,
+      clock,
+      realm,
+      market,
+      shown,
+    });
+    return newerData;
+  };
+  try {
+    await syncRealms({ realms: [realm], fetch, clock, store });
+    const [{ league }] = await store.leagueStates({ realm });
+    await clock.sleep(60_000);
+    await stashStore.beginStashPass({
+      league,
+      listings: [
+        { type, answer: { kind: "fresh", value: overview, etag: null } },
+      ],
+      at: new Date(clock.now()),
+    });
+    const exchangeShown = await openPage("exchange");
+    const stashShownBeforeItem = await openPage("stash");
+    expect(await newerDataFor("stash", stashShownBeforeItem)).toEqual({
+      kind: "none",
+    });
+
+    await clock.sleep(60_000);
+    await stashStore.recordStashItem({
+      league,
+      type,
+      itemId,
+      answer: {
+        kind: "fresh",
+        value: history.map((point) => ({
+          ...point,
+          pair: BASE_CURRENCY_ITEMS.chaos,
+        })),
+        etag: null,
+      },
+      at: new Date(clock.now()),
+    });
+    expect(await newerDataFor("exchange", exchangeShown)).toEqual({
+      kind: "none",
+    });
+    expect(await newerDataFor("stash", stashShownBeforeItem)).toEqual({
+      kind: "available",
+    });
+
+    const stashShownBeforePassEnd = await openPage("stash");
+    expect(await newerDataFor("stash", stashShownBeforePassEnd)).toEqual({
+      kind: "none",
+    });
+
+    await clock.sleep(60_000);
+    await stashStore.completeStashPass({ league, at: new Date(clock.now()) });
+    expect(await newerDataFor("exchange", exchangeShown)).toEqual({
+      kind: "none",
+    });
+    expect(await newerDataFor("stash", stashShownBeforePassEnd)).toEqual({
+      kind: "available",
+    });
   } finally {
     await reader.close();
     await stashStore.close();

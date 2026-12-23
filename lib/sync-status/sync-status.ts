@@ -11,6 +11,7 @@ import {
   type Leagues,
   type NewerData,
   type StashItems,
+  type SyncStatusQuery,
 } from "./contract";
 
 export type SyncStatus = {
@@ -18,12 +19,39 @@ export type SyncStatus = {
   readonly leagues: Leagues;
 };
 
-function versionOf(reports: readonly LeagueReport[]): DataVersion {
-  const pairs = reports.flatMap(({ league, lastUpdated }) =>
+/** The stored state the tables of a `market` page are ranked from. */
+function rankedState(
+  market: SyncStatusQuery["market"],
+  reports: readonly LeagueReport[],
+) {
+  const exchange = reports.flatMap(({ league, lastUpdated }) =>
     lastUpdated.kind === "at" ? [[league.name, lastUpdated.at.getTime()]] : [],
   );
+  switch (market) {
+    case "exchange":
+      return exchange;
+    // Stash rankings are converted with the Exchange's rates and counted from its Day 0.
+    case "stash":
+      return [
+        exchange,
+        reports.map(({ league, stashRevision }) => [
+          league.name,
+          stashRevision,
+        ]),
+      ];
+    default: {
+      const _exhaustive: never = market;
+      return _exhaustive;
+    }
+  }
+}
+
+function versionOf(
+  market: SyncStatusQuery["market"],
+  reports: readonly LeagueReport[],
+): DataVersion {
   return createHash("sha256")
-    .update(JSON.stringify(pairs))
+    .update(JSON.stringify(rankedState(market, reports)))
     .digest("base64url") as DataVersion;
 }
 
@@ -70,13 +98,15 @@ function ageOf({ lastUpdated }: LeagueReport, now: number): DataAge {
 }
 
 /**
- * Reads the Realm's Leagues once and mints the data version from that same snapshot. The version
- * changes exactly when the set of (League name, last update) pairs changes.
+ * Reads the Realm's Leagues once and mints the data version of the `market` page from that same
+ * snapshot. The Exchange version changes exactly when the set of (League name, last update) pairs
+ * changes; the Stash version also changes when a League's Stash pass begins, settles an item or ends.
  */
 export async function readSyncStatus(args: {
   reader: Pick<LeagueStore, "leagueReports">;
   clock: Pick<Clock, "now">;
   realm: Realm;
+  market: SyncStatusQuery["market"];
 }): Promise<SyncStatus> {
   const reports = await args.reader.leagueReports({ realm: args.realm });
   const now = args.clock.now();
@@ -89,7 +119,7 @@ export async function readSyncStatus(args: {
     age: ageOf(report, now),
   }));
   return {
-    version: versionOf(reports),
+    version: versionOf(args.market, reports),
     leagues:
       first === undefined
         ? { kind: "none" }
@@ -106,6 +136,7 @@ export async function respondSyncStatus(args: {
   const { searchParams } = new URL(args.request.url);
   const query = syncStatusQuerySchema.safeParse({
     realm: searchParams.get("realm"),
+    market: searchParams.get("market"),
     shown: searchParams.get("shown"),
   });
   if (!query.success)
@@ -114,6 +145,7 @@ export async function respondSyncStatus(args: {
     reader: args.reader,
     clock: args.clock,
     realm: query.data.realm,
+    market: query.data.market,
   });
   const newerData: NewerData =
     version === query.data.shown ? { kind: "none" } : { kind: "available" };

@@ -58,6 +58,8 @@ export type LeagueReport = LeagueProgress &
     /** League days from Day 0 to the latest day the store holds for the League, any item; 0 when Day 0 is unknown or nothing is held. */
     readonly lastLeagueDay: LeagueDay;
     readonly stash: StashProgress;
+    /** Opaque; differs once the League's Stash pass begins, settles an item or ends. */
+    readonly stashRevision: string;
   };
 
 export type TypeCursor =

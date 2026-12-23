@@ -70,7 +70,7 @@ export function SyncStatusProvider(props: {
       controller?.abort();
       controller = new AbortController();
       try {
-        const response = await fetch(syncStatusPath({ realm, shown }), {
+        const response = await fetch(syncStatusPath({ realm, market, shown }), {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -88,7 +88,7 @@ export function SyncStatusProvider(props: {
       document.removeEventListener("visibilitychange", poll);
       controller?.abort();
     };
-  }, [realm, shown]);
+  }, [realm, market, shown]);
 
   return (
     <SyncStatusContext value={{ ...polled, market }}>

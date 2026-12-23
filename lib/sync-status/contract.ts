@@ -9,9 +9,10 @@ const dataVersionSchema = z
   .min(1)
   .transform((version) => version as DataVersion);
 
-/** The query of a sync status poll: the Realm and the version the page shows. */
+/** The query of a sync status poll: the Realm, the market the page ranks and the version the page shows. */
 export const syncStatusQuerySchema = z.object({
   realm: z.enum(["poe1", "poe2"]),
+  market: z.enum(["exchange", "stash"]),
   shown: dataVersionSchema,
 });
 export type SyncStatusQuery = z.infer<typeof syncStatusQuerySchema>;
@@ -94,6 +95,10 @@ export type Leagues = SyncStatusAnswer["leagues"];
 export type LeagueStatus = z.infer<typeof leagueStatusSchema>;
 
 /** The path of the sync status route for a poll; must match `app/api/sync-status/route.ts`. */
-export function syncStatusPath({ realm, shown }: SyncStatusQuery): string {
-  return `/api/sync-status?${new URLSearchParams({ realm, shown }).toString()}`;
+export function syncStatusPath({
+  realm,
+  market,
+  shown,
+}: SyncStatusQuery): string {
+  return `/api/sync-status?${new URLSearchParams({ realm, market, shown }).toString()}`;
 }

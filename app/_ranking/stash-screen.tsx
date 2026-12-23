@@ -23,7 +23,12 @@ export async function StashScreen(props: {
   const { query, item } = selection;
   const [answer, status] = await Promise.all([
     readStash({ reader, query, item }),
-    readSyncStatus({ reader, clock: systemClock, realm: query.realm }),
+    readSyncStatus({
+      reader,
+      clock: systemClock,
+      realm: query.realm,
+      market: "stash",
+    }),
   ]);
 
   return (

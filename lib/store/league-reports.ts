@@ -53,6 +53,7 @@ export async function queryLeagueReports(
       stashSettled: number | null;
       stashTotal: number | null;
       stashLastCompletedAt: Date | null;
+      stashRevision: string;
     }[]
   >`
     select l.name, l.standing, l.data_changed_at as "changedAt",
@@ -62,7 +63,9 @@ export async function queryLeagueReports(
       count(i.item_id) filter (where i.history_synced_at is not null)::int as synced,
       count(i.item_id)::int as found,
       p.settled as "stashSettled", p.total as "stashTotal",
-      p.last_completed_at as "stashLastCompletedAt"
+      p.last_completed_at as "stashLastCompletedAt",
+      concat_ws('/', extract(epoch from p.started_at), p.settled,
+        extract(epoch from p.last_completed_at)) as "stashRevision"
     from leagues l
     left join items i on i.realm = l.realm and i.league = l.name and i.listed
     left join stash_passes p on p.realm = l.realm and p.league = l.name
@@ -84,6 +87,7 @@ export async function queryLeagueReports(
       stashSettled,
       stashTotal,
       stashLastCompletedAt,
+      stashRevision,
     }) => ({
       league: { realm, name },
       standing,
@@ -93,6 +97,7 @@ export async function queryLeagueReports(
       start: startOf(corePrimary, coreSecondary, dayZero),
       lastLeagueDay: leagueDay(lastLeagueDay),
       stash: stashOf(stashSettled, stashTotal, stashLastCompletedAt),
+      stashRevision,
     }),
   );
 }

@@ -25,7 +25,12 @@ export async function RankingScreen(props: {
   const { query } = selection;
   const [answer, status] = await Promise.all([
     readRanking({ reader, query }),
-    readSyncStatus({ reader, clock: systemClock, realm: query.realm }),
+    readSyncStatus({
+      reader,
+      clock: systemClock,
+      realm: query.realm,
+      market: "exchange",
+    }),
   ]);
   const comparison = await compareOpenItem({
     answer,

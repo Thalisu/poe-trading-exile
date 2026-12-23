@@ -734,6 +734,78 @@ test('a League on its first Stash pass reads the pass\'s own "2/3 items synced" 
   await ranking.layout.expectAboveTables(incomplete);
 });
 
+test('a Stash page open during its League\'s first Stash pass offers "Show new data" once the pass settles its last item, and pressing it ranks that item too and removes the note that the League is still syncing', async ({
+  page,
+  withSoleLeagues,
+}) => {
+  // A poll period passes on top of the page load.
+  test.setTimeout(60_000);
+  const [dayZero] = dayZeros(1);
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  // The offer covers the whole Realm, so another flow's League stored meanwhile would bring it up too.
+  await withSoleLeagues(
+    [
+      leagueWithItems({
+        realm: "poe1",
+        standing: "current",
+        listed: 1,
+        synced: 1,
+        start: known(dayZero),
+        histories: [daily([1, 1, 1, 1])],
+        dataChangedAt: new Date(),
+      }),
+    ],
+    "first Stash pass",
+    async ([league]) => {
+      await startStashPass({
+        seed: league,
+        itemIds: ["stash-riser", "stash-faller", "stash-last"],
+      });
+      await settleStashItems({
+        seed: league,
+        histories: {
+          "stash-riser": daily([1, 1, 1, 2]),
+          "stash-faller": daily([1, 1, 1, 0.5]),
+        },
+      });
+
+      await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+      await expect(ranking.rowHeaders("Risers")).toHaveText([/stash-riser/]);
+      await expect(ranking.rowHeaders("Fallers")).toHaveText([/stash-faller/]);
+      await expect(ranking.stillSyncingNote(league.name)).toBeVisible();
+      await expect(
+        ranking.newDataNotice,
+        "nothing newer is offered before the pass stores more",
+      ).toHaveCount(0);
+
+      await settleStashItems({
+        seed: league,
+        histories: { "stash-last": daily([1, 1, 1, 3]) },
+      });
+      await completeStashPass({ seed: league, at: new Date() });
+
+      // The page polls the sync status every 10 seconds, so the offer lands within one poll and a margin.
+      await ranking.showNewDataButton.click({ timeout: 20_000 });
+
+      await expect(
+        ranking.rowHeaders("Risers"),
+        "the item settled after the page loaded is ranked by its Change",
+      ).toHaveText([/stash-last/, /stash-riser/]);
+      await expect(
+        await ranking.cell("Risers", "stash-last", "Change"),
+      ).toHaveText("+200%");
+      await expect(ranking.rowHeaders("Fallers")).toHaveText([/stash-faller/]);
+      await expect(
+        ranking.stillSyncingNote(league.name),
+        "the ranking is no longer called incomplete",
+      ).toHaveCount(0);
+    },
+  );
+});
+
 test('current Leagues past their first full Stash pass read how long ago that pass ended on their "Rank by" tabs, "Updated 5 h ago" and "Updated 2 d ago", whatever the age of their Exchange data, and neither is called incomplete, though one is already on its next pass', async ({
   page,
   seedLeague,
