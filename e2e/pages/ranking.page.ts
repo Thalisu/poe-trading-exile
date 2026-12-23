@@ -14,6 +14,12 @@ export type ExpectedRow = {
   readonly lowVolume?: boolean;
 };
 
+/** The Leagues an address names, and the one of them its tables are ranked by. */
+export type PinnedLeagues = {
+  readonly leagues: readonly string[];
+  readonly rankBy: string;
+};
+
 /** The choices the Exchange and the Stash controls share and the ranking they draw, as `expectSharedSelection` reads them back. */
 export type ExpectedSharedSelection = {
   readonly base: string;
@@ -45,6 +51,8 @@ export class RankingPage {
   /** Everything under the navbar, the element around the `main` landmark that carries the busy state of a Realm switch; it has no role, so it is reached by that state. */
   readonly underNavbar: Locator;
   readonly typeSelect: Locator;
+  /** The button showing the selected Leagues, which opens the Leagues picker. */
+  readonly leaguesButton: Locator;
   readonly upToDay: Locator;
   readonly lowVolumeSwitch: Locator;
   readonly rankByTabs: Locator;
@@ -89,6 +97,10 @@ export class RankingPage {
       .filter({ has: page.getByRole("main") });
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
+    this.leaguesButton = this.controls.getByRole("button", {
+      description: "Leagues",
+      exact: true,
+    });
     this.upToDay = this.controls.getByRole("spinbutton", { name: "Up to day" });
     this.lowVolumeSwitch = this.controls.getByRole("switch", {
       name: "Show low volume",
@@ -116,13 +128,13 @@ export class RankingPage {
     realm?: Realm;
   }): Promise<void> {
     if (selection === undefined) {
-      await this.page.goto("/poe1");
+      await this.page.goto(path);
     } else {
       const params = new URLSearchParams();
       if (selection.realm !== undefined) params.set("realm", selection.realm);
       for (const league of selection.leagues) params.append("league", league);
       params.set("rankBy", selection.rankBy);
-      await this.page.goto(`/poe1?${params.toString()}`);
+      await this.page.goto(`${path}?${params.toString()}`);
     }
     await this.untilInteractive();
   }
@@ -185,9 +197,7 @@ export class RankingPage {
 
   /** Opens the Leagues picker and returns it; its checkboxes are hidden until it is open. */
   async openLeagues(): Promise<Locator> {
-    await this.controls
-      .getByRole("button", { description: "Leagues", exact: true })
-      .click();
+    await this.leaguesButton.click();
     return this.controls.getByRole("group", { name: "Leagues", exact: true });
   }
 

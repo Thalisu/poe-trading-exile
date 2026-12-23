@@ -1,6 +1,10 @@
 import { expect, type Locator } from "@playwright/test";
 
-import type { ExpectedSharedSelection, RankingPage } from "./ranking.page";
+import type {
+  ExpectedSharedSelection,
+  PinnedLeagues,
+  RankingPage,
+} from "./ranking.page";
 
 /** Every choice of the Stash page's controls and the ranking they draw, as `StashPage.expectSelection` reads them back. */
 export type ExpectedStashSelection = ExpectedSharedSelection & {
@@ -20,6 +24,38 @@ export class StashPage {
     this.fewListingsSwitch = ranking.controls.getByRole("switch", {
       name: "Show few listings",
     });
+  }
+
+  /** Opens PoE 1's Stash page pinned to `selection`'s Leagues, everything else at its defaults. */
+  async goto(selection: PinnedLeagues): Promise<void> {
+    await this.ranking.goto(selection, "/poe1/stash");
+  }
+
+  /**
+   * Asserts the screen reads Base currency, Type, Leagues, Window, Show few listings, then the "Rank by" tabs, then Risers and
+   * Fallers. Reads the boxes once, so it needs a settle point first.
+   */
+  async expectControlsThenTabsThenTables(): Promise<void> {
+    const { controls } = this.ranking;
+    await this.ranking.layout.expectInReadingOrder([
+      {
+        name: "Base currency",
+        element: controls.getByRole("group", {
+          name: "Base currency",
+          exact: true,
+        }),
+      },
+      { name: "Type", element: this.ranking.typeSelect },
+      { name: "Leagues", element: this.ranking.leaguesButton },
+      {
+        name: "Window",
+        element: controls.getByRole("spinbutton", { name: "Window" }),
+      },
+      { name: "Show few listings", element: this.fewListingsSwitch },
+      { name: 'the "Rank by" tabs', element: this.ranking.rankByTabs },
+      { name: "Risers", element: this.ranking.table("Risers") },
+      { name: "Fallers", element: this.ranking.table("Fallers") },
+    ]);
   }
 
   /**

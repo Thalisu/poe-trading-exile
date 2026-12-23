@@ -119,3 +119,165 @@ test('pressing Stash on PoE 1\'s Exchange page left in Chaos at another "Up to d
     },
   );
 });
+
+test('the Stash page shows its controls, "Rank by" tabs and tables in order, lists PoE 1\'s stash types, and re-ranks the tables by Change over the Window as the trader picks another type, "Up to day" and "Rank by" tab', async ({
+  page,
+  seedLeague,
+}) => {
+  const [firstDay, secondDay] = dayZeros(2);
+  // Eight League days, so "Up to day" reaches 7.
+  const exchange = {
+    realm: "poe1",
+    listed: 1,
+    synced: 1,
+    histories: [daily([1, 1, 1, 1, 1, 1, 1, 1])],
+  } as const;
+  const leagueA = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      standing: "current",
+      start: known(firstDay),
+    }),
+  );
+  const leagueB = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      standing: "ended",
+      start: known(secondDay),
+    }),
+  );
+  const weapons = {
+    "stash-weapon-0": daily([1, 1, 1, 2, 2, 2, 2, 2]),
+    "stash-weapon-1": daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5]),
+  };
+  // No two of A up to day 3, A up to day 7, B up to day 3 and B up to day 7 rank the gems alike.
+  const gemsInA = {
+    "stash-gem-0": daily([1, 1, 1, 3, 3, 3, 3, 0.5]),
+    "stash-gem-1": daily([1, 1, 1, 1.2, 1.2, 1.2, 1.2, 4]),
+    "stash-gem-2": daily([1, 1, 1, 0.4, 0.4, 0.4, 0.4, 0.8]),
+    "stash-gem-3": daily([1, 1, 1, 0.9, 0.9, 0.9, 0.9, 0.25]),
+  };
+  const gemsInB = {
+    "stash-gem-0": daily([1, 1, 1, 0.7, 0.7, 0.7, 0.7, 1.25]),
+    "stash-gem-1": daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 0.6]),
+    "stash-gem-2": daily([1, 1, 1, 1.4, 1.4, 1.4, 1.4, 2.5]),
+    "stash-gem-3": daily([1, 1, 1, 1.6, 1.6, 1.6, 1.6, 0.95]),
+  };
+  for (const [seed, gems] of [
+    [leagueA, gemsInA],
+    [leagueB, gemsInB],
+  ] as const) {
+    await startStashPass({
+      seed,
+      itemIds: Object.keys(weapons),
+      items: Object.keys(gems).map((itemId) => ({ itemId, type: "SkillGem" })),
+    });
+    await settleStashItems({ seed, histories: weapons });
+    await settleStashItems({ seed, type: "SkillGem", histories: gems });
+  }
+  const unchanged = {
+    base: "Divine",
+    fewListingsShown: false,
+    leagues: [leagueA.name, leagueB.name],
+    itemsMatching: "stash-",
+  } as const;
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({
+    leagues: [leagueA.name, leagueB.name],
+    rankBy: leagueA.name,
+  });
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Unique Weapon",
+    upToDay: 3,
+    rankBy: leagueA.name,
+    risers: [{ item: "stash-weapon-0", change: "+100%" }],
+    fallers: [{ item: "stash-weapon-1", change: "-50%" }],
+  });
+  await stash.expectControlsThenTabsThenTables();
+
+  const types = ranking.typeSelect.getByRole("option");
+  for (const [index, type] of [
+    "Unique Weapon",
+    "Unique Armour",
+    "Unique Accessory",
+  ].entries()) {
+    await expect(types.nth(index)).toHaveText(type);
+  }
+  for (const type of ["Skill Gem", "Cluster Jewel", "Base Type"]) {
+    await expect(
+      ranking.typeSelect.getByRole("option", { name: type, exact: true }),
+    ).toBeAttached();
+  }
+  for (const type of [
+    "Currency",
+    "Fragment",
+    "Oil",
+    "Fossil",
+    "Resonator",
+    "Essence",
+    "Divination Card",
+    "Delirium Orb",
+    "Omen",
+    "Tattoo",
+    "Artifact",
+    "Allflame Ember",
+  ]) {
+    await expect(
+      ranking.typeSelect.getByRole("option", { name: type, exact: true }),
+      `the Exchange type ${type} is not a stash type`,
+    ).toHaveCount(0);
+  }
+
+  await ranking.typeSelect.selectOption({ label: "Skill Gem" });
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 3,
+    rankBy: leagueA.name,
+    risers: [
+      { item: "stash-gem-0", change: "+200%" },
+      { item: "stash-gem-1", change: "+20%" },
+    ],
+    fallers: [
+      { item: "stash-gem-2", change: "-60%" },
+      { item: "stash-gem-3", change: "-10%" },
+    ],
+  });
+
+  await ranking.upToDay.fill("7");
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 7,
+    rankBy: leagueA.name,
+    risers: [{ item: "stash-gem-1", change: "+300%" }],
+    fallers: [
+      { item: "stash-gem-3", change: "-75%" },
+      { item: "stash-gem-0", change: "-50%" },
+      { item: "stash-gem-2", change: "-20%" },
+    ],
+  });
+
+  await ranking.rankByTab(leagueB.name).click();
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 7,
+    rankBy: leagueB.name,
+    risers: [
+      { item: "stash-gem-2", change: "+150%" },
+      { item: "stash-gem-0", change: "+25%" },
+    ],
+    fallers: [
+      { item: "stash-gem-1", change: "-40%" },
+      { item: "stash-gem-3", change: "-5%" },
+    ],
+  });
+});

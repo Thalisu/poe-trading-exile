@@ -1,3 +1,4 @@
+import type { StashType } from "@/lib/economy/realms";
 import { connectStore } from "@/lib/store/league-store";
 import type { StashStore } from "@/lib/store/stash-contract";
 import { connectStashStore } from "@/lib/store/stash-store";
@@ -12,7 +13,12 @@ import type {
   Rate,
   StashItemId,
 } from "@/lib/economy/types";
-import { corePair, type HistoryDay, type LeagueSeed } from "../data/league";
+import {
+  corePair,
+  type HistoryDay,
+  type LeagueSeed,
+  type StashItemSeed,
+} from "../data/league";
 
 const localDatabase = () => localDatabaseAt(localE2eDatabaseUrl);
 
@@ -137,7 +143,7 @@ export async function markItemSynced({
   `;
 }
 
-const stashType = "UniqueWeapon";
+const defaultStashType: StashType = "UniqueWeapon";
 
 async function withStashStore(
   run: (store: StashStore) => Promise<void>,
@@ -155,56 +161,69 @@ const leagueRef = ({ realm, name }: Pick<LeagueSeed, "realm" | "name">) => ({
   name: name as LeagueName,
 });
 
-/** Starts a Stash pass of the poe1 League listing `itemIds`, none settled yet, through the store, as a sync run does on reading its Stash overviews. */
+/**
+ * Starts a Stash pass of the poe1 League, none of its items settled yet, through the store, as a sync run does on reading its
+ * Stash overviews. It lists `itemIds` as Unique Weapons and each of `items` under its own type. A pass unlists every item it
+ * does not name, so all of a League's types go in one call.
+ */
 export async function startStashPass({
   seed,
-  itemIds,
+  itemIds = [],
+  items = [],
 }: {
   seed: LeagueSeed;
-  itemIds: readonly string[];
+  itemIds?: readonly string[];
+  items?: readonly StashItemSeed[];
 }): Promise<void> {
+  const listed = [
+    ...itemIds.map((itemId) => ({ itemId, type: defaultStashType })),
+    ...items,
+  ];
+  const types = [...new Set(listed.map(({ type }) => type))];
   await withStashStore(async (store) => {
     await store.beginStashPass({
       league: leagueRef(seed),
-      listings: [
-        {
-          type: stashType,
-          answer: {
-            kind: "fresh",
-            value: {
-              pricedIn: corePair.primary,
-              items: itemIds.map((itemId) => ({
+      listings: types.map((type) => ({
+        type,
+        answer: {
+          kind: "fresh",
+          value: {
+            pricedIn: corePair.primary,
+            items: listed
+              .filter((item) => item.type === type)
+              .map(({ itemId }) => ({
                 itemId: itemId as StashItemId,
                 name: itemId,
                 variant: null,
                 image: null,
               })),
-            },
-            etag: null,
           },
+          etag: null,
         },
-      ],
+      })),
       at: new Date(),
     });
   });
 }
 
 /**
- * Settles items of the League's running Stash pass with their history, keyed by item id, through the store, as a sync run
- * does item by item. The pass keeps running, whatever is left of it; a day's `volume` is stored as its listing count.
+ * Settles items of one stash type, Unique Weapon by default, of the League's running Stash pass with their history, keyed by
+ * item id, through the store, as a sync run does item by item. The pass keeps running, whatever is left of it; a day's `volume` is stored as its listing count.
  */
 export async function settleStashItems({
   seed,
+  type = defaultStashType,
   histories,
 }: {
   seed: LeagueSeed;
+  type?: StashType;
   histories: Readonly<Record<string, readonly HistoryDay[]>>;
 }): Promise<void> {
   await withStashStore(async (store) => {
     for (const [itemId, days] of Object.entries(histories)) {
       await store.recordStashItem({
         league: leagueRef(seed),
-        type: stashType,
+        type,
         itemId: itemId as StashItemId,
         answer: {
           kind: "fresh",

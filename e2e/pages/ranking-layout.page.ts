@@ -113,6 +113,33 @@ export class RankingLayout {
   }
 
   /**
+   * Asserts `elements` follow one another on screen as a page is read: each one sits right of the one before it on the same
+   * row, or below it. Reads the boxes once, so it needs a settle point first.
+   */
+  async expectInReadingOrder(
+    elements: readonly { readonly name: string; readonly element: Locator }[],
+  ): Promise<void> {
+    const placed = await Promise.all(
+      elements.map(async ({ name, element }) => {
+        const box = await element.boundingBox();
+        if (box === null) throw new Error(`${name} has no box`);
+        return { name, box };
+      }),
+    );
+    for (const [index, { name, box }] of placed.slice(1).entries()) {
+      const before = placed[index];
+      const below = box.y >= before.box.y + before.box.height;
+      const rightOnTheRow =
+        box.x >= before.box.x + before.box.width &&
+        box.y + box.height > before.box.y;
+      expect(
+        below || rightOnTheRow,
+        `${name} comes right after ${before.name} on screen`,
+      ).toBe(true);
+    }
+  }
+
+  /**
    * Asserts the navbar ends above where `element` starts; `name` names the element in the failure message. Reads the boxes
    * once, so it needs a settle point first.
    */

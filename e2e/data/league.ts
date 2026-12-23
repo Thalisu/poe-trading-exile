@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { EconomyType } from "@/lib/economy/realms";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
 import type {
   IsoDay,
   ItemId,
@@ -115,6 +115,12 @@ export type ItemSeed = {
   readonly image: string;
   /** Empty for an item with no history rows stored. */
   readonly history: readonly HistoryDay[];
+};
+
+/** An item a League's Stash pass lists; its history is stored apart, as the pass settles it. */
+export type StashItemSeed = {
+  readonly itemId: string;
+  readonly type: StashType;
 };
 
 export type LeagueSeed = {
