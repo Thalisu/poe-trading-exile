@@ -1,7 +1,7 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
 import type { LeagueName } from "@/lib/economy/types";
 import type { LeagueReach, Table } from "@/lib/ranking/contract";
-import { BASE_LABELS, formatChange, formatAmount } from "./format";
+import { BASE_LABELS, formatChange, formatAmount, noDataHint } from "./format";
 import { ItemIcon } from "./item-icon";
 import {
   MARKET_COPY,
@@ -105,7 +105,7 @@ export function RankingTable(props: {
                     {row.start.kind === "late" ? (
                       <span
                         className="tag tag-late"
-                        title={`No data from day 0 to day ${row.start.first - 1}`}
+                        title={noDataHint(row.start.first)}
                       >
                         from day {row.start.first}
                       </span>

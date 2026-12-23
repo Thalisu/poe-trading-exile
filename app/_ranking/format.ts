@@ -30,6 +30,13 @@ export function typeLabel(type: EconomyType | StashType): string {
   return type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 
+/** "No data from day 0 to day 4": the days an item first seen on `first` has nothing for; one day alone is named by itself. */
+export function noDataHint(first: number): string {
+  return first === 1
+    ? "No data on day 0"
+    : `No data from day 0 to day ${first - 1}`;
+}
+
 const percent = new Intl.NumberFormat("en-US", {
   style: "percent",
   signDisplay: "exceptZero",

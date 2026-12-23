@@ -1,6 +1,11 @@
 import type { CSSProperties } from "react";
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import { BASE_LABELS, baseUnsyncedNote, formatRate } from "./format";
+import {
+  BASE_LABELS,
+  baseUnsyncedNote,
+  formatRate,
+  noDataHint,
+} from "./format";
 import {
   MARKET_COPY,
   type AnyLeagueComparison,
@@ -309,6 +314,7 @@ function LaneTrack(props: {
           {league.start.kind === "late" ? (
             <span
               className="lane-gap"
+              title={noDataHint(league.start.first)}
               style={{ left: 0, width: x(league.start.first) }}
             >
               <span className="lane-note">no data</span>
