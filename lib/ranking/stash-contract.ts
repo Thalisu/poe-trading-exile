@@ -1,9 +1,14 @@
 import type { StashType } from "@/lib/economy/realms";
-import type { AverageListings, StashItem } from "@/lib/economy/types";
+import type {
+  AverageListings,
+  StashItem,
+  StashItemId,
+} from "@/lib/economy/types";
 import type {
   ComparisonAnswerOf,
   RankingAnswerOf,
   RankingQuery,
+  RankingSelection,
   StandingOf,
 } from "@/lib/ranking/contract";
 
@@ -14,6 +19,15 @@ export type StashQuery = Pick<
   readonly type: StashType;
   readonly fewListings: "hidden" | "shown";
   readonly listingFloor: AverageListings;
+};
+
+export type StashSelection = Pick<
+  RankingSelection,
+  "leagues" | "upToRange" | "askedUpTo"
+> & {
+  readonly query: StashQuery;
+  readonly types: readonly StashType[];
+  readonly item: StashItemId | undefined;
 };
 
 /** The count exists only on an item at or over the Listing floor, so none can be read for one under it. */

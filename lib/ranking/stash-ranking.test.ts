@@ -12,17 +12,20 @@ import {
   leagueEconomy,
   leagueStashEconomy,
   pricedStashHistory,
-  stashOverview,
   switchingStashHistory,
   type PoeNinjaScenario,
-  type Realm,
   type StashHistoryEntry,
-  type StashItem,
 } from "@/test/factories/poe-ninja";
+import {
+  dawnScenario,
+  stashLeaguesScenario,
+  stashLeagueScenario,
+} from "@/test/factories/stash-leagues";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
 } from "@/test/helpers/local-database";
+import { rankedStash } from "@/test/helpers/ranked-stash";
 import { withSyncedLeagues } from "@/test/helpers/synced-leagues";
 
 beforeEach(async () => {
@@ -35,111 +38,6 @@ afterAll(async () => {
 
 const realm = "poe1";
 const type = "UniqueWeapon";
-
-type ServedStashItem = StashItem & {
-  /** Daily prices in chaos from Day 0, null on a day nobody listed the item. */
-  chaosPrices: readonly (number | null)[];
-  listings: readonly number[];
-};
-
-type ServedStashLeague = {
-  league: string;
-  exchange: Parameters<typeof leagueEconomy>[2];
-  items: readonly (StashItem & { history: readonly StashHistoryEntry[] })[];
-};
-
-/** `realm` with one current League per entry of `leagues`, each one's stash `type` listing exactly its `items`. */
-function stashLeaguesScenario({
-  realm,
-  type,
-  leagues,
-}: {
-  realm: Realm;
-  type: string;
-  leagues: readonly ServedStashLeague[];
-}): PoeNinjaScenario {
-  return {
-    [realm]: {
-      indexState: {
-        economyLeagues: leagues.map(({ league }) =>
-          indexStateLeague(realm, league),
-        ),
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: Object.fromEntries(
-        leagues.map(({ league, exchange }) => [
-          league,
-          leagueEconomy(realm, REALM_TYPES[realm], exchange),
-        ]),
-      ),
-      stash: Object.fromEntries(
-        leagues.map(({ league, items }) => {
-          const served = items.map(({ history, ...item }) => ({
-            item,
-            history,
-          }));
-          return [
-            league,
-            {
-              ...leagueStashEconomy(realm, STASH_TYPES[realm]),
-              [type]: {
-                overview: stashOverview(
-                  realm,
-                  served.map(({ item }) => item),
-                ),
-                histories: Object.fromEntries(
-                  served.map(({ item, history }) => [String(item.id), history]),
-                ),
-              },
-            },
-          ];
-        }),
-      ),
-    },
-  };
-}
-
-/** `realm` with one current League, `league`, whose stash `type` lists exactly `items`. */
-function stashLeagueScenario({
-  realm,
-  type,
-  ...league
-}: { realm: Realm; type: string } & ServedStashLeague): PoeNinjaScenario {
-  return stashLeaguesScenario({ realm, type, leagues: [league] });
-}
-
-/** PoE 1 with one current League, Dawn, whose five League days (0 to 4) end on the fake clock's day. */
-function dawnScenario({
-  divineInChaos,
-  items,
-}: {
-  divineInChaos: readonly number[];
-  items: readonly ServedStashItem[];
-}): PoeNinjaScenario {
-  return stashLeagueScenario({
-    realm,
-    league: "Dawn",
-    type,
-    exchange: {
-      firstDay: "2026-12-01",
-      days: 5,
-      dailyRatesByItem: { divine: divineInChaos },
-    },
-    items: items.map(({ chaosPrices, listings, ...item }) => ({
-      ...item,
-      history: pricedStashHistory(chaosPrices, { counts: listings }),
-    })),
-  });
-}
-
-/** Reads the stash ranking and its overview, throwing when the answer is not a ranking. */
-async function rankedStash(args: Parameters<typeof readStash>[0]) {
-  const answer = await readStash(args);
-  if (answer.kind !== "ranked")
-    throw new Error(`expected a ranking, got ${answer.kind}`);
-  return answer;
-}
 
 /** The expected overview point of a League day that has data. */
 const ratePoint = (day: number, rate: number, index: number) => ({
