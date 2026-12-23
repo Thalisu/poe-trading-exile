@@ -477,16 +477,21 @@ test("a poll during a league's first Stash pass answers its Stash items synced o
   };
 
   const clock = fakeClock();
+  const unreadItems = [
+    ...firstTypeItems
+      .slice(itemsBeforeCut)
+      .map(({ id }) => ({ type: firstType, itemId: String(id) })),
+    ...laterTypeItems.map(({ id }) => ({
+      type: laterType,
+      itemId: String(id),
+    })),
+  ];
   const { fetch } = fakePoeNinjaFetch({
     scenario,
     clock,
-    interruptions: [
-      cutStashHistoryRequest({
-        league: "Covens",
-        type: firstType,
-        itemId: String(firstTypeItems[itemsBeforeCut].id),
-      }),
-    ],
+    interruptions: unreadItems.map((unread) =>
+      cutStashHistoryRequest({ league: "Covens", ...unread }),
+    ),
   });
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const stashStore = connectStashStore({
