@@ -798,3 +798,76 @@ test("opens PoE 2's Exchange page on PoE 2's default type from the Realm switch 
     await store.close();
   }
 });
+
+test("opens PoE 2's Exchange page in the Base currency of PoE 1's Cards page and at PoE 2's defaults from the Realm switch, whatever type, \"Up to day\" or low-volume setting the Cards address still holds", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store, {
+      days: { poe2: { "Runes of Aldur": 10, "Rise of the Abyssal": 10 } },
+    });
+    const defaultUpTo = leagueDay(3);
+    const leftoverUpTo = leagueDay(5);
+    const cardsParams: AddressParams = {
+      base: "chaos",
+      type: "Runes",
+      upTo: String(leftoverUpTo),
+      lowVolume: "shown",
+    };
+    const leftoversInPoe2 = await readSelection({
+      reader,
+      realm: "poe2",
+      params: cardsParams,
+    });
+    if (
+      leftoversInPoe2.query.type !== "Runes" ||
+      leftoversInPoe2.query.upTo !== leftoverUpTo ||
+      leftoversInPoe2.upToRange.first > defaultUpTo ||
+      leftoversInPoe2.upToRange.last <= defaultUpTo
+    )
+      throw new Error(
+        "expected PoE 2 to offer the leftover type and reach both the leftover day and past the default day, so no bound hides a leak",
+      );
+    const openedWithBaseOnly = await readSelection({
+      reader,
+      realm: "poe2",
+      params: { base: "chaos" },
+    });
+
+    const href = realmSwitchHref({
+      from: { realm: "poe1", page: "cards" },
+      to: "poe2",
+      address: readAddress(cardsParams),
+    });
+    const switched = await readSelection({
+      reader,
+      realm: "poe2",
+      params: addressParams(href),
+    });
+
+    expect(new URL(href, "https://trading.example").pathname).toBe("/poe2");
+    expect({
+      base: switched.query.base,
+      type: switched.query.type,
+      leagues: switched.query.leagues,
+      upTo: switched.query.upTo,
+      lowVolume: switched.query.lowVolume,
+      item: switched.item,
+    }).toEqual({
+      base: "chaos",
+      type: "Currency",
+      leagues: {
+        kind: "some",
+        rankBy: "Runes of Aldur",
+        others: ["Rise of the Abyssal"],
+      },
+      upTo: defaultUpTo,
+      lowVolume: "hidden",
+      item: undefined,
+    });
+    expect(switched).toEqual(openedWithBaseOnly);
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});

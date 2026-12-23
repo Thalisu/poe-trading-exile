@@ -3,6 +3,7 @@ import { leagueDay, type LeagueDay, type Realm } from "@/lib/economy/types";
 import {
   realmPagePath,
   samePageIn,
+  type RealmPage,
   type RealmPageRef,
 } from "@/lib/site/realm-pages";
 import type { RankingSelection } from "@/lib/ranking/contract";
@@ -122,11 +123,20 @@ export type CarriedAddress = Pick<
   "base" | "type" | "upTo" | "lowVolume"
 >;
 
+const CARRIED_FROM: {
+  readonly [P in RealmPage]: readonly (keyof CarriedAddress)[];
+} = {
+  exchange: ["base", "upTo", "lowVolume", "type"],
+  stash: ["base", "upTo", "lowVolume", "type"],
+  cards: ["base"],
+};
+
 /**
  * The address of the Realm switch from one page to Realm `to`: the same page there (its Exchange page when `to` lacks it),
- * carrying the Base currency, the asked type, the asked "Up to day" and the low-volume setting, and never a realm parameter.
- * Leagues, "Rank by" and the open item are omitted so they read as `to`'s defaults; the destination's reader resolves the
- * type and bounds "Up to day".
+ * carrying only what the page pressed from selects by: the Base currency, the asked type, the asked "Up to day" and the
+ * low-volume setting from Exchange and Stash, the Base currency alone from Cards, whatever other keys its address holds.
+ * Never a realm parameter. Leagues, "Rank by" and the open item are omitted so they read as `to`'s defaults; the
+ * destination's reader resolves the type and bounds "Up to day".
  */
 export function realmSwitchHref({
   from,
@@ -137,11 +147,10 @@ export function realmSwitchHref({
   to: Realm;
   address: CarriedAddress;
 }): string {
-  const search = new URLSearchParams({
-    base: address.base,
-    upTo: String(address.upTo),
-    lowVolume: address.lowVolume,
-  });
-  if (address.type !== undefined) search.set("type", address.type);
+  const search = new URLSearchParams();
+  for (const key of CARRIED_FROM[from.page]) {
+    const value = address[key];
+    if (value !== undefined) search.set(key, String(value));
+  }
   return `${realmPagePath(samePageIn({ realm: to, page: from.page }))}?${search}`;
 }
