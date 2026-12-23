@@ -8,17 +8,6 @@
   gap: var(--space-4);
 }
 
-.masthead {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-
-.masthead-note {
-  color: var(--ink-muted);
-  font-size: var(--text-s);
-}
-
 .screen {
   display: flex;
   flex-direction: column;

@@ -32,7 +32,7 @@ test("PoE 1's Cards address opens the Cards page, not the not-found page and not
   }
   await expect(
     page.getByRole("heading", { name: "Trading Exile", exact: true }),
-    `${cardsAddress} does not show the Exchange page's masthead`,
+    `${cardsAddress} does not show a heading of the retired masthead`,
   ).toHaveCount(0);
   await expect(
     ranking.controls,

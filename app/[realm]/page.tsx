@@ -19,13 +19,8 @@ export default async function Page(props: {
 
   return (
     <div className="shell">
-      <header className="masthead">
-        <h1>Trading Exile</h1>
-        <p className="masthead-note">
-          Change from each league&rsquo;s Day 0, ranked
-        </p>
-      </header>
       <main className="screen">
+        <h1 className="sr-only">Exchange</h1>
         <Suspense fallback={<RankingSkeleton />}>
           <RankingScreen realm={realm.data} searchParams={props.searchParams} />
         </Suspense>
