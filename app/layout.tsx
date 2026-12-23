@@ -4,7 +4,7 @@ import { SiteFrame } from "./_site/site-frame";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Trading Exile",
+  title: { default: "Trading Exile", template: "%s · Trading Exile" },
   description:
     "Which Path of Exile items rose or fell fastest from a league's Day 0, lined up across leagues.",
 };

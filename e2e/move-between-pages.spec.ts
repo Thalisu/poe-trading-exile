@@ -82,6 +82,7 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
       await ranking.itemRow("Risers", "item-1").click();
       await expect(page).toHaveURL((url) => url.searchParams.has("item"));
       await ranking.expectOverviewOn("Risers", "item-1", "the click");
+      await expect(page).toHaveTitle("Exchange · PoE 1 · Trading Exile");
 
       await navbar.pageLink("Cards").click();
       await expect(
@@ -89,6 +90,9 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
         "pressing Cards opens the Cards page",
       ).toBeVisible();
       await navbar.expectCurrentPage("Cards");
+      await expect(page, "pressing Cards retitles the document").toHaveTitle(
+        "Cards · PoE 1 · Trading Exile",
+      );
       // The Cards page shows no price yet, so its address is the one place that tells which selection reached it.
       await expect(
         page,
@@ -101,6 +105,9 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
         "pressing Exchange opens the Exchange page",
       ).toBeVisible();
       await navbar.expectCurrentPage("Exchange");
+      await expect(page, "pressing Exchange retitles the document").toHaveTitle(
+        "Exchange · PoE 1 · Trading Exile",
+      );
 
       // PoE 1's defaults over the two Leagues, in Chaos: A alone ranked by itself, up to League day 3, low volume hidden.
       const defaultsInChaos: ExpectedSelection = {
@@ -242,6 +249,7 @@ test('pressing "PoE 2" on PoE 1\'s Cards page in Chaos, its address still holdin
       await page.goto(cardsAddress);
       await expect(cards.heading).toBeVisible();
       await ranking.untilInteractive();
+      await expect(page).toHaveTitle("Cards · PoE 1 · Trading Exile");
       await expect(
         page,
         "the Cards address still holds the settings the switch has to leave behind",
@@ -287,6 +295,9 @@ test('pressing "PoE 2" on PoE 1\'s Cards page in Chaos, its address still holdin
         navbar.pageLink("Cards"),
         "PoE 2 has no Cards page, so its navbar offers none",
       ).toHaveCount(0);
+      await expect(page, "the Realm switch retitles the document").toHaveTitle(
+        "Exchange · PoE 2 · Trading Exile",
+      );
 
       // PoE 2's defaults in Chaos: its first type, the current League ranked over the previous one, up to League day 3, low
       // volume hidden.
@@ -466,6 +477,16 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
         await navbar.placement(),
         "the navbar has not moved once the ranking shows",
       ).toEqual(beforeThePress);
+
+      await navbar.pageLink("Stash").click();
+      await expect(page, "pressing Stash retitles the document").toHaveTitle(
+        "Stash · PoE 1 · Trading Exile",
+      );
+      await ranking.segment("Realm", "PoE 2").click();
+      await expect(
+        page,
+        "the Realm switch on the Stash page retitles the document",
+      ).toHaveTitle("Stash · PoE 2 · Trading Exile");
     },
   );
 });

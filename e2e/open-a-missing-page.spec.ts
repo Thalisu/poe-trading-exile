@@ -26,6 +26,9 @@ test("PoE 2's Cards address says PoE 2 has no divination cards, under the navbar
         notFound.reason,
         `${address} says why it opens no page`,
       ).toHaveText("PoE 2 has no divination cards.");
+      await expect(page, `${address} is titled as not found`).toHaveTitle(
+        "Page not found · Trading Exile",
+      );
       await expect(
         cards.heading,
         `${address} does not show the Cards page`,
@@ -94,6 +97,9 @@ test("any other unknown address, under an unknown Realm or under either known on
         notFound.reason,
         `${address} says the page is not found`,
       ).toHaveText("Page not found.");
+      await expect(page, `${address} is titled as not found`).toHaveTitle(
+        "Page not found · Trading Exile",
+      );
       await expect(
         page.getByText("PoE 2 has no divination cards."),
         `${address} does not give the divination-card reason`,
