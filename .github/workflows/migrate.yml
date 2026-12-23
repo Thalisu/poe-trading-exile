@@ -40,3 +40,11 @@ jobs:
         env:
           MIGRATIONS_DATABASE_URL: ${{ secrets.MIGRATIONS_DATABASE_URL }}
         run: pnpm exec supabase db push --remote="$MIGRATIONS_DATABASE_URL" --yes
+      # vercel.json turns off the Git deployment of production, so the site never
+      # reads a table this run has not created yet.
+      - name: Deploy the site to production
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: npx --yes --ignore-scripts vercel@69.5.1 deploy --prod --yes
