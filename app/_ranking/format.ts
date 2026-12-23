@@ -1,5 +1,5 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { EconomyType } from "@/lib/economy/realms";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
 import type { LeagueName, Realm } from "@/lib/economy/types";
 import type { DataAge, LeagueItems } from "@/lib/sync-status/contract";
 
@@ -26,7 +26,7 @@ export function baseUnsyncedNote(
 }
 
 /** A type as poe.ninja names it, spaced into words: "DivinationCard" reads "Divination Card". */
-export function typeLabel(type: EconomyType): string {
+export function typeLabel(type: EconomyType | StashType): string {
   return type.replace(/([a-z])([A-Z])/g, "$1 $2");
 }
 

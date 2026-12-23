@@ -10,14 +10,20 @@ import {
   useTransition,
 } from "react";
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { EconomyType } from "@/lib/economy/realms";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
 import { type LeagueName, leagueDay } from "@/lib/economy/types";
-import { selectionHref } from "@/lib/ranking/address";
-import type { RankingSelection, UpToRange } from "@/lib/ranking/contract";
+import { selectionHref, stashHref } from "@/lib/ranking/address";
+import type {
+  RankingQuery,
+  RankingSelection,
+  UpToRange,
+} from "@/lib/ranking/contract";
 import {
   applyLeagueChange,
   type SelectionChange,
+  type StashSelectionChange,
 } from "@/lib/ranking/selection-change";
+import type { StashSelection } from "@/lib/ranking/stash-contract";
 import {
   BASE_LABELS,
   LEAGUE_PICKER_ID,
@@ -28,58 +34,169 @@ import { Segmented } from "./segmented";
 import { useLeagueStatus } from "./sync-status";
 import "./controls-bar.css";
 
-type ShownChange = Exclude<
+type SharedChange = Extract<
   SelectionChange,
-  { kind: "realm" | "open" | "close" }
+  { kind: "base" | "up-to" | "check" | "uncheck" }
 >;
+type ExchangeChange =
+  SharedChange | Extract<SelectionChange, { kind: "type" | "low-volume" }>;
+type StashChange =
+  | SharedChange
+  | Extract<StashSelectionChange, { kind: "type" | "few-listings" }>;
 
-/** The selection as the controls show it once `change` lands; a Realm switch is the navbar's, which these controls never write. */
-function applyShown(
-  selection: RankingSelection,
-  change: ShownChange,
-): RankingSelection {
+/** What the controls of either ranking page show of its selection. */
+type SharedSelection = Pick<
+  RankingSelection,
+  "leagues" | "upToRange" | "askedUpTo"
+> & { readonly query: Pick<RankingQuery, "base" | "leagues" | "upTo"> };
+
+/** The selection as the controls show it once `change` lands. */
+function applyShared<S extends SharedSelection>(
+  selection: S,
+  change: SharedChange,
+): S {
   switch (change.kind) {
     case "base":
       return { ...selection, query: { ...selection.query, base: change.base } };
-    case "type":
-      return { ...selection, query: { ...selection.query, type: change.type } };
     case "up-to":
       return {
         ...selection,
         query: { ...selection.query, upTo: change.day },
         askedUpTo: change.day,
       };
+    default:
+      return applyLeagueChange({ selection, change });
+  }
+}
+
+function applyExchange(
+  selection: RankingSelection,
+  change: ExchangeChange,
+): RankingSelection {
+  switch (change.kind) {
+    case "type":
+      return { ...selection, query: { ...selection.query, type: change.type } };
     case "low-volume":
       return {
         ...selection,
         query: { ...selection.query, lowVolume: change.lowVolume },
       };
     default:
-      return applyLeagueChange({ selection, change });
+      return applyShared(selection, change);
   }
 }
 
-/** Every control writes the selection into the address; the ranking under it reads as busy until the new one arrives. */
-export function ControlsBar(props: { selection: RankingSelection }) {
+function applyStash(
+  selection: StashSelection,
+  change: StashChange,
+): StashSelection {
+  switch (change.kind) {
+    case "type":
+      return { ...selection, query: { ...selection.query, type: change.type } };
+    case "few-listings":
+      return {
+        ...selection,
+        query: { ...selection.query, fewListings: change.fewListings },
+      };
+    default:
+      return applyShared(selection, change);
+  }
+}
+
+/** Shows a change at once and writes it into the address; `pending` until the page of the new address arrives. */
+function useSelectionChange<S, C>(args: {
+  selection: S;
+  apply: (selection: S, change: C) => S;
+  href: (args: { selection: S; change: C }) => string;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [selection, show] = useOptimistic(props.selection, applyShown);
-  const { base, type } = selection.query;
-
-  const change = (next: ShownChange) =>
+  const [selection, show] = useOptimistic(args.selection, args.apply);
+  const change = (next: C) =>
     startTransition(() => {
       show(next);
-      router.push(selectionHref({ selection, change: next }), {
-        scroll: false,
-      });
+      router.push(args.href({ selection, change: next }), { scroll: false });
     });
+  return { selection, pending, change };
+}
 
+/** The Exchange page's controls. */
+export function ControlsBar(props: { selection: RankingSelection }) {
+  const { selection, pending, change } = useSelectionChange({
+    selection: props.selection,
+    apply: applyExchange,
+    href: selectionHref,
+  });
+  return (
+    <Controls
+      selection={selection}
+      busy={pending}
+      type={selection.query.type}
+      types={selection.types}
+      onType={(type) => change({ kind: "type", type })}
+      onChange={change}
+      floorSwitch={{
+        label: "Show low volume",
+        checked: selection.query.lowVolume === "shown",
+        onToggle: (checked) =>
+          change({
+            kind: "low-volume",
+            lowVolume: checked ? "shown" : "hidden",
+          }),
+      }}
+    />
+  );
+}
+
+/** The Stash page's controls: the Exchange page's, over the Realm's stash types and the Listing floor. */
+export function StashControlsBar(props: { selection: StashSelection }) {
+  const { selection, pending, change } = useSelectionChange({
+    selection: props.selection,
+    apply: applyStash,
+    href: stashHref,
+  });
+  return (
+    <Controls
+      selection={selection}
+      busy={pending}
+      type={selection.query.type}
+      types={selection.types}
+      onType={(type) => change({ kind: "type", type })}
+      onChange={change}
+      floorSwitch={{
+        label: "Show few listings",
+        checked: selection.query.fewListings === "shown",
+        onToggle: (checked) =>
+          change({
+            kind: "few-listings",
+            fewListings: checked ? "shown" : "hidden",
+          }),
+      }}
+    />
+  );
+}
+
+/** Every control writes the selection into the address; the ranking under it reads as busy until the new one arrives. */
+function Controls<T extends EconomyType | StashType>(props: {
+  selection: SharedSelection;
+  busy: boolean;
+  type: T;
+  types: readonly T[];
+  onType: (type: T) => void;
+  onChange: (change: SharedChange) => void;
+  floorSwitch: {
+    label: string;
+    checked: boolean;
+    onToggle: (checked: boolean) => void;
+  };
+}) {
+  const { selection, busy, type, types, onType, onChange, floorSwitch } = props;
   return (
     <div
       className="controls"
       role="group"
       aria-label="Ranking controls"
-      aria-busy={pending}
+      aria-busy={busy}
     >
       <Segmented
         legend="Base currency"
@@ -88,20 +205,17 @@ export function ControlsBar(props: { selection: RankingSelection }) {
           value: base,
           label: BASE_LABELS[base],
         }))}
-        value={base}
-        onChange={(next: BaseCurrency) => change({ kind: "base", base: next })}
+        value={selection.query.base}
+        onChange={(base: BaseCurrency) => onChange({ kind: "base", base })}
       />
       <label className="control">
         <span className="control-label">Type</span>
         <select
           className="select"
           value={type}
-          onChange={(event) => {
-            const next = event.target.value as EconomyType;
-            change({ kind: "type", type: next });
-          }}
+          onChange={(event) => onType(event.target.value as T)}
         >
-          {selection.types.map((option) => (
+          {types.map((option) => (
             <option key={option} value={option}>
               {typeLabel(option)}
             </option>
@@ -111,28 +225,23 @@ export function ControlsBar(props: { selection: RankingSelection }) {
       <LeaguePicker
         groups={selection.leagues}
         onToggle={(league, checked) =>
-          change({ kind: checked ? "check" : "uncheck", league })
+          onChange({ kind: checked ? "check" : "uncheck", league })
         }
       />
       <UpToDay
         value={selection.query.upTo}
         range={selection.upToRange}
-        onCommit={(day) => change({ kind: "up-to", day: leagueDay(day) })}
+        onCommit={(day) => onChange({ kind: "up-to", day: leagueDay(day) })}
       />
       <label className="control switch">
         <input
           type="checkbox"
           role="switch"
-          checked={selection.query.lowVolume === "shown"}
-          onChange={(event) =>
-            change({
-              kind: "low-volume",
-              lowVolume: event.target.checked ? "shown" : "hidden",
-            })
-          }
+          checked={floorSwitch.checked}
+          onChange={(event) => floorSwitch.onToggle(event.target.checked)}
         />
         <span className="switch-track" aria-hidden="true" />
-        <span>Show low volume</span>
+        <span>{floorSwitch.label}</span>
       </label>
     </div>
   );
