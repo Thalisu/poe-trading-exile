@@ -63,11 +63,10 @@ test("a type with no items synced for the Rank by League replaces the Risers and
 
   await ranking.typeSelect.selectOption({ label: "Divination Card" });
 
-  const noItemsSynced = page
-    .getByText(`No Divination Card items synced for ${league.name} yet.`, {
-      exact: true,
-    })
-    .filter({ visible: true });
+  const noItemsSynced = ranking.noItemsSyncedNote(
+    "Divination Card",
+    league.name,
+  );
   await expect(noItemsSynced).toBeVisible();
   await expect(ranking.table("Risers")).toHaveCount(0);
   await expect(ranking.table("Fallers")).toHaveCount(0);

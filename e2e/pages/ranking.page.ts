@@ -248,6 +248,13 @@ export class RankingPage {
       .filter({ visible: true });
   }
 
+  /** The note shown in place of the tables when `league` has no item of `type` synced yet; `type` is the label the Type select shows. */
+  noItemsSyncedNote(type: string, league: string): Locator {
+    return this.page
+      .getByText(`No ${type} items synced for ${league} yet.`, { exact: true })
+      .filter({ visible: true });
+  }
+
   /** The column holding the Risers and Fallers tables, the tab panel of the active "Rank by" tab. */
   tablesColumn(): Locator {
     return this.page.getByRole("tabpanel");
