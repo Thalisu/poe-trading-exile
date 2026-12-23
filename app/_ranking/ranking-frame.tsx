@@ -4,7 +4,7 @@ import type { RankingAnswer, Selection } from "@/lib/ranking/contract";
 import type { StashAnswer } from "@/lib/ranking/stash-contract";
 import type { SyncStatus } from "@/lib/sync-status/sync-status";
 import { baseUnsyncedNote, LEAGUE_PICKER_ID, typeLabel } from "./format";
-import { itemsOn, type PageSelection } from "./market";
+import { itemsOn, MARKET_COPY, type PageSelection } from "./market";
 import { RankByTabs, type RankByTabLink } from "./rank-by-tabs";
 import { NewDataNotice, SyncStatusProvider } from "./sync-status";
 import "./ranking-screen.css";
@@ -70,7 +70,7 @@ export function RankingFrame(props: {
       ) : answer.kind === "none-synced" ? (
         <EmptyRanking
           title={`No ${typeLabel(answer.type)} items synced for ${answer.league} yet.`}
-          note="The sync stores each league type by type, Currency first. Pick another type or league meanwhile."
+          note={MARKET_COPY[market].noneSynced}
         />
       ) : answer.kind === "base-unsynced" ? (
         <EmptyRanking title={baseUnsyncedNote(answer.base, answer.league)} />

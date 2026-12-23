@@ -98,6 +98,8 @@ export const MARKET_COPY: {
     /** Why an item has no standing in a League: it is there under the floor, or not there at all. */
     readonly underFloor: string;
     readonly absent: string;
+    /** What to do about a type with nothing synced yet. */
+    readonly noneSynced: string;
   };
 } = {
   exchange: {
@@ -107,6 +109,8 @@ export const MARKET_COPY: {
     lowHint: "Traded under the volume floor over the Window",
     underFloor: "Under the volume floor",
     absent: "Not traded",
+    noneSynced:
+      "The sync stores each league type by type, Currency first. Pick another type or league meanwhile.",
   },
   stash: {
     amount: "Listings",
@@ -115,5 +119,7 @@ export const MARKET_COPY: {
     lowHint: "Listed under the listing floor over the Window",
     underFloor: "Under the listing floor",
     absent: "Not listed",
+    noneSynced:
+      "The sync stores Stash items after Exchange items, type by type. Pick another type or league meanwhile.",
   },
 };
