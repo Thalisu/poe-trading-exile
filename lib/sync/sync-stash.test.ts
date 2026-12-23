@@ -1167,9 +1167,7 @@ const listedItems = (stash: Record<string, StashTypeEconomy>) =>
 const itemsAskedFor = (requests: readonly ServedRequest[]) =>
   requests
     .map(({ url }) => new URL(url))
-    .filter(({ pathname }) =>
-      pathname.endsWith("/stash/current/item/history"),
-    )
+    .filter(({ pathname }) => pathname.endsWith("/stash/current/item/history"))
     .map(
       ({ searchParams }) =>
         `${searchParams.get("type")} ${searchParams.get("id")}`,
