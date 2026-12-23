@@ -281,3 +281,55 @@ test('the Stash page shows its controls, "Rank by" tabs and tables in order, lis
     ],
   });
 });
+
+test('both Stash tables measure items by a "Listings" column, titled as the average daily listing count over the Window, in place of Volume, and each row holds that average', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1, 1, 1, 1, 1])],
+    }),
+  );
+  // The Window ends on day 3 by default. No single day's count, sum or eight-day average equals an average over days 0 to 3.
+  const histories = {
+    "stash-riser": daily(
+      [1, 1, 1, 2, 2, 2, 2, 2],
+      [12, 30, 50, 60, 200, 200, 200, 200],
+    ),
+    "stash-faller": daily(
+      [1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5],
+      [90, 10, 25, 17, 1, 2, 3, 4],
+    ),
+  };
+  await startStashPass({ seed: league, itemIds: Object.keys(histories) });
+  await settleStashItems({ seed: league, histories });
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  for (const [table, item, average] of [
+    ["Risers", "stash-riser", "38"],
+    ["Fallers", "stash-faller", "35.5"],
+  ] as const) {
+    await expect(
+      ranking.columnHeader(table, "Listings"),
+      `${table} says what its Listings column measures`,
+    ).toHaveAttribute("title", "Average daily listing count over the Window");
+    await expect(
+      ranking.columnHeader(table, "Volume"),
+      `${table} has no Volume column`,
+    ).toHaveCount(0);
+    await expect(
+      await ranking.cell(table, item, "Listings"),
+      `${item} is listed ${average} times a day on average over days 0 to 3`,
+    ).toHaveText(average);
+  }
+});

@@ -22,9 +22,16 @@ export const corePair = {
   secondary: "chaos" as ItemId,
 };
 
-/** One history day per rate, from Day 0 on, each traded at `volume`. */
-export const daily = (rates: readonly number[], volume = 100): HistoryDay[] =>
-  rates.map((rate, day) => ({ day, rate, volume }));
+/** One history day per rate, from Day 0 on, each traded at `volume`, or day `i` at `volume[i]` when it lists one per rate. */
+export const daily = (
+  rates: readonly number[],
+  volume: number | readonly number[] = 100,
+): HistoryDay[] =>
+  rates.map((rate, day) => ({
+    day,
+    rate,
+    volume: typeof volume === "number" ? volume : volume[day],
+  }));
 
 /**
  * A `secondaryHistory` over the first `days` League days with Chaos still at a hundredth of a Divine, so an item's Change
