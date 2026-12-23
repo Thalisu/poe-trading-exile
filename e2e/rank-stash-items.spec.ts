@@ -577,3 +577,92 @@ test('clicking a Stash item opens its overview with a line and a coverage lane p
     "the League under the floor says why it shows no listing count",
   ).toHaveAttribute("title", "Under the listing floor");
 });
+
+test('a Stash item first listed on day 2 is tagged "from day 2" and its Change counts from that day, one listed since Day 0 has no such tag, and the late item\'s overview reads "no data" up to day 2, where its line starts', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1])],
+    }),
+  );
+  // The page ignores an overview item whose id is not a number.
+  const late = {
+    itemId: "2061",
+    type: "UniqueWeapon",
+    name: "Starforge",
+  } as const;
+  const onTime = {
+    itemId: "2062",
+    type: "UniqueWeapon",
+    name: "Voidforge",
+  } as const;
+  await startStashPass({ seed: league, items: [late, onTime] });
+  await settleStashItems({
+    seed: league,
+    histories: {
+      [late.itemId]: daily([1, 1, 2, 3]).slice(2),
+      [onTime.itemId]: daily([1, 1, 2, 4]),
+    },
+  });
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+  const { overviewPanel } = ranking;
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  await expect(
+    stash.tags(ranking.row("Risers", late.name)),
+    `${late.name} says the day it was first listed`,
+  ).toHaveText(["from day 2"]);
+  await expect(
+    await ranking.cell("Risers", late.name, "Change"),
+    `the Change of ${late.name} counts from day 2`,
+  ).toHaveText("+50%");
+  await expect(
+    await ranking.cell("Risers", onTime.name, "Change"),
+    `the Change of ${onTime.name} counts from Day 0`,
+  ).toHaveText("+300%");
+  await expect(
+    stash
+      .tags(ranking.row("Risers", onTime.name))
+      .filter({ hasText: "from day" }),
+    `${onTime.name}, listed since Day 0, has no late tag`,
+  ).toHaveCount(0);
+
+  await ranking.itemRow("Risers", late.name).click();
+
+  const noData = overviewPanel.coverageLaneNoData(late.name, league.name);
+  await expect(
+    noData,
+    `the lane of ${league.name} says it has no data before day 2`,
+  ).toHaveText("no data");
+  await expect(
+    noData,
+    'the "no data" stretch says which days it covers',
+  ).toHaveAttribute("title", "No data from day 0 to day 1");
+  // The Window runs day 0 to 3, so day 2 sits two thirds along the chart's axis.
+  const noDataSpan = await overviewPanel.coverageLaneNoDataSpan(
+    late.name,
+    league.name,
+  );
+  expect(noDataSpan.from, '"no data" starts on Day 0').toBeCloseTo(0, 1);
+  expect(noDataSpan.to, '"no data" ends at day 2').toBeCloseTo(2 / 3, 1);
+  expect(
+    (await overviewPanel.coverageLaneSpan(late.name, league.name)).from,
+    "the lane is drawn from day 2 on",
+  ).toBeCloseTo(2 / 3, 1);
+  const line = await overviewPanel.chartLineSpan(late.name, league.name);
+  expect(line.to, "the line runs to day 3").toBeCloseTo(1, 1);
+  expect(
+    line.from,
+    "the line starts at day 2, never drawn flat from Day 0",
+  ).toBeCloseTo(2 / 3, 1);
+});
