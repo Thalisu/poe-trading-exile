@@ -13,6 +13,7 @@ import {
   type PoeNinjaScenario,
   type Realm,
   type StashHistoryEntry,
+  type StashItem,
 } from "@/test/factories/poe-ninja";
 import {
   closeLocalDatabase,
@@ -31,9 +32,7 @@ afterAll(async () => {
 const realm = "poe1";
 const type = "UniqueWeapon";
 
-type ServedStashItem = {
-  id: number;
-  name: string;
+type ServedStashItem = StashItem & {
   /** Daily prices in chaos from Day 0, null on a day nobody listed the item. */
   chaosPrices: readonly (number | null)[];
   listings: readonly number[];
@@ -51,12 +50,9 @@ function stashLeagueScenario({
   league: string;
   type: string;
   exchange: Parameters<typeof leagueEconomy>[2];
-  items: readonly {
-    id: number;
-    name: string;
-    history: readonly StashHistoryEntry[];
-  }[];
+  items: readonly (StashItem & { history: readonly StashHistoryEntry[] })[];
 }): PoeNinjaScenario {
+  const served = items.map(({ history, ...item }) => ({ item, history }));
   return {
     [realm]: {
       indexState: {
@@ -73,10 +69,10 @@ function stashLeagueScenario({
           [type]: {
             overview: stashOverview(
               realm,
-              items.map(({ id, name }) => ({ id, name })),
+              served.map(({ item }) => item),
             ),
             histories: Object.fromEntries(
-              items.map(({ id, history }) => [String(id), history]),
+              served.map(({ item, history }) => [String(item.id), history]),
             ),
           },
         },
@@ -102,9 +98,8 @@ function dawnScenario({
       days: 5,
       dailyRatesByItem: { divine: divineInChaos },
     },
-    items: items.map(({ id, name, chaosPrices, listings }) => ({
-      id,
-      name,
+    items: items.map(({ chaosPrices, listings, ...item }) => ({
+      ...item,
       history: pricedStashHistory(chaosPrices, { counts: listings }),
     })),
   });
@@ -397,6 +392,89 @@ test("leaves Stash items under the Listing floor out of both tables by default, 
             { name: "Busy slow faller", rank: 4, mark: normal },
           ],
         },
+      });
+    },
+  );
+});
+
+test("ranks each variant of one name as its own row, with its variant beside the name and its own Change and listing count", async () => {
+  const scenario = dawnScenario({
+    divineInChaos: [100, 100, 100, 100, 100],
+    items: [
+      {
+        id: 1001,
+        name: "Kaom's Heart",
+        chaosPrices: [100, 120, 150, 150, 150],
+        listings: [10, 20, 30, 500, 500],
+      },
+      {
+        id: 1002,
+        name: "Kaom's Heart",
+        links: 6,
+        chaosPrices: [1000, 2000, 4000, 4000, 4000],
+        listings: [1, 2, 6, 500, 500],
+      },
+      {
+        id: 1003,
+        name: "Starforge",
+        chaosPrices: [400, 300, 100, 100, 100],
+        listings: [40, 50, 60, 500, 500],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const answer = await readStash({
+        reader,
+        query: {
+          realm,
+          base: "divine",
+          type,
+          leagues: { kind: "some", rankBy: dawn, others: [] },
+          upTo: leagueDay(2),
+          fewListings: "shown",
+          listingFloor: averageListings(0),
+        },
+        item: undefined,
+      });
+
+      expect(answer.kind).toBe("ranked");
+      if (answer.kind !== "ranked") return;
+      const rowsOf = (rows: typeof answer.risers) =>
+        rows.map(({ item, change, listings }) => ({
+          name: item.name,
+          variant: item.variant,
+          change,
+          listings,
+        }));
+      expect({
+        risers: rowsOf(answer.risers),
+        fallers: rowsOf(answer.fallers),
+      }).toEqual({
+        risers: [
+          {
+            name: "Kaom's Heart",
+            variant: "6 links",
+            change: expect.closeTo(3),
+            listings: expect.closeTo(3),
+          },
+          {
+            name: "Kaom's Heart",
+            variant: null,
+            change: expect.closeTo(0.5),
+            listings: expect.closeTo(20),
+          },
+        ],
+        fallers: [
+          {
+            name: "Starforge",
+            variant: null,
+            change: expect.closeTo(-0.75),
+            listings: expect.closeTo(50),
+          },
+        ],
       });
     },
   );
