@@ -566,3 +566,45 @@ test.each([
     });
   },
 );
+
+test("a stash type poe.ninja answers as unknown is rejected with a PoeNinjaError naming the request, while a known type with no items answers an empty list", async () => {
+  const indexState: IndexState = {
+    economyLeagues: [indexStateLeague(realm, "Covens")],
+    oldEconomyLeagues: [],
+    buildLeagues: [],
+  };
+  const [{ name }] = indexStateSchema.parse(indexState).economyLeagues;
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState,
+      economies: {},
+      stash: {
+        Covens: { UniqueWeapon: { overview: stashOverview(realm, []) } },
+      },
+    },
+  };
+  const clock = fakeClock();
+  const poeNinja = fakePoeNinjaFetch({ scenario, clock });
+  const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+
+  const known = await client.stashOverview({
+    league: { realm, name },
+    type: "UniqueWeapon",
+    etag: null,
+  });
+  const failure = await client
+    .stashOverview({ league: { realm, name }, type: "BaseType", etag: null })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  expect(known).toEqual({ kind: "fresh", value: [], etag: null });
+  const unknownTypeUrl =
+    "https://poe.ninja/poe1/api/economy/stash/current/item/overview?league=Covens&type=BaseType";
+  expect(failure).toBeInstanceOf(PoeNinjaError);
+  expect(failure).toMatchObject({
+    message: expect.stringContaining(unknownTypeUrl),
+    failure: { kind: "http", url: unknownTypeUrl, status: 404 },
+  });
+});
