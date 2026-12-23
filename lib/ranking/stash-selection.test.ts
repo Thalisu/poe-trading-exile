@@ -1,12 +1,16 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { readStashSelection } from "@/lib/ranking/stash-selection";
+import { connectReader } from "@/lib/store/league-reader";
+import { connectStore } from "@/lib/store/league-store";
 import { dawnScenario } from "@/test/factories/stash-leagues";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
+  localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { rankedStash } from "@/test/helpers/ranked-stash";
+import { syncBothRealms } from "@/test/helpers/sync-both-realms";
 import { withSyncedLeagues } from "@/test/helpers/synced-leagues";
 
 beforeEach(async () => {
@@ -67,4 +71,60 @@ test("hides Stash items averaging under 10 listings a day over the Window by def
       });
     },
   );
+});
+
+test("reads a Stash address with no selections as the Realm's first stash type, the current League plus the last ended one, ranked by the current League, up to League day 3, with few listings hidden", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store, {
+      days: {
+        poe1: { Covens: 8, Mirage: 12, Affliction: 20 },
+        poe2: {
+          "Runes of Aldur": 8,
+          "HC Runes of Aldur": 8,
+          "Rise of the Abyssal": 12,
+          "Dawn of the Hunt": 20,
+        },
+      },
+    });
+
+    const defaultsOf = async (realm: "poe1" | "poe2") => {
+      const { query } = await readStashSelection({ reader, realm, params: {} });
+      return {
+        realm: query.realm,
+        base: query.base,
+        type: query.type,
+        leagues: query.leagues,
+        upTo: query.upTo,
+        fewListings: query.fewListings,
+      };
+    };
+
+    expect([await defaultsOf("poe1"), await defaultsOf("poe2")]).toEqual([
+      {
+        realm: "poe1",
+        base: "divine",
+        type: "UniqueWeapon",
+        leagues: { kind: "some", rankBy: "Covens", others: ["Mirage"] },
+        upTo: 3,
+        fewListings: "hidden",
+      },
+      {
+        realm: "poe2",
+        base: "divine",
+        type: "UniqueWeapons",
+        leagues: {
+          kind: "some",
+          rankBy: "Runes of Aldur",
+          others: ["Rise of the Abyssal"],
+        },
+        upTo: 3,
+        fewListings: "hidden",
+      },
+    ]);
+  } finally {
+    await reader.close();
+    await store.close();
+  }
 });
