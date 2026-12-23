@@ -133,6 +133,22 @@ function dawnScenario({
   });
 }
 
+/** Reads the stash ranking and its overview, throwing when the answer is not a ranking. */
+async function rankedStash(args: Parameters<typeof readStash>[0]) {
+  const answer = await readStash(args);
+  if (answer.kind !== "ranked")
+    throw new Error(`expected a ranking, got ${answer.kind}`);
+  return answer;
+}
+
+/** The expected overview point of a League day that has data. */
+const ratePoint = (day: number, rate: number, index: number) => ({
+  kind: "rate",
+  day,
+  rate: expect.closeTo(rate),
+  index: expect.closeTo(index),
+});
+
 test("ranks a stash type's items into Risers and Fallers by Change from Day 0 to League day N in the Base currency, each row with its average daily listing count over the Window", async () => {
   const scenario = dawnScenario({
     divineInChaos: [100, 125, 200, 400, 50],
@@ -729,7 +745,7 @@ test("compares a Stash item that is a row of the ranking across every selected L
     { realm, scenario, leagues: ["Dawn", "Dusk", "Ember"] },
     async ({ reader, leagues: [dawn, dusk, ember] }) => {
       const rankedWith = async (item: StashItemId | undefined) => {
-        const answer = await readStash({
+        return rankedStash({
           reader,
           query: {
             realm,
@@ -742,9 +758,6 @@ test("compares a Stash item that is a row of the ranking across every selected L
           },
           item,
         });
-        if (answer.kind !== "ranked")
-          throw new Error(`expected a ranking, got ${answer.kind}`);
-        return answer;
       };
       const picked = (await rankedWith(undefined)).risers.find(
         ({ item }) => item.variant === "6 links",
@@ -754,12 +767,6 @@ test("compares a Stash item that is a row of the ranking across every selected L
 
       const { overview } = await rankedWith(picked.item.itemId);
 
-      const ratePoint = (day: number, rate: number, index: number) => ({
-        kind: "rate",
-        day,
-        rate: expect.closeTo(rate),
-        index: expect.closeTo(index),
-      });
       expect(overview).toEqual({
         kind: "compared",
         item: {
@@ -827,6 +834,137 @@ test("compares a Stash item that is a row of the ranking across every selected L
           of: 3,
         },
       });
+    },
+  );
+});
+
+test("answers a League's days before the Stash item's first data point there as no data in the overview, never as a rate or a zero change", async () => {
+  const starforge = { id: 1001, name: "Starforge" };
+  const scenario = stashLeaguesScenario({
+    realm,
+    type,
+    leagues: [
+      {
+        league: "Dawn",
+        exchange: {
+          firstDay: "2026-12-01",
+          days: 5,
+          dailyRatesByItem: { divine: [100, 125, 200, 400, 50] },
+        },
+        items: [
+          {
+            ...starforge,
+            history: pricedStashHistory([200, 500, 600, 1600, 250]),
+          },
+        ],
+      },
+      {
+        league: "Dusk",
+        exchange: {
+          firstDay: "2026-11-29",
+          days: 7,
+          dailyRatesByItem: { divine: [50, 80, 100, 200, 200, 100, 100] },
+        },
+        items: [
+          {
+            ...starforge,
+            history: pricedStashHistory([null, null, 400, 1200, 400, 900, 900]),
+          },
+        ],
+      },
+      {
+        league: "Ember",
+        exchange: {
+          firstDay: "2026-11-30",
+          days: 6,
+          dailyRatesByItem: { divine: [100, 50, 80, 200, 100, 100] },
+        },
+        items: [
+          {
+            ...starforge,
+            history: pricedStashHistory([null, null, null, 1000, 800, 900]),
+          },
+        ],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn", "Dusk", "Ember"] },
+    async ({ reader, leagues: [dawn, dusk, ember] }) => {
+      const rankedWith = (item: StashItemId | undefined) =>
+        rankedStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [dusk, ember] },
+            upTo: leagueDay(4),
+            fewListings: "shown",
+            listingFloor: averageListings(0),
+          },
+          item,
+        });
+      const [row] = (await rankedWith(undefined)).risers;
+
+      const { overview } = await rankedWith(row.item.itemId);
+
+      if (overview.kind !== "compared")
+        throw new Error("expected the row of Starforge to open");
+      expect(
+        overview.leagues.map((compared) =>
+          compared.kind === "traded"
+            ? {
+                league: compared.league,
+                start: compared.start,
+                series: compared.series,
+                first: compared.facts.first,
+                change: compared.facts.change,
+              }
+            : compared,
+        ),
+      ).toEqual([
+        {
+          league: "Dawn",
+          start: { kind: "day-zero" },
+          series: [
+            ratePoint(0, 2, 100),
+            ratePoint(1, 4, 200),
+            ratePoint(2, 3, 150),
+            ratePoint(3, 4, 200),
+            ratePoint(4, 5, 250),
+          ],
+          first: { day: 0, rate: expect.closeTo(2) },
+          change: expect.closeTo(1.5),
+        },
+        {
+          league: "Dusk",
+          start: { kind: "late", first: 2 },
+          series: [
+            { kind: "no-data", day: 0 },
+            { kind: "no-data", day: 1 },
+            ratePoint(2, 4, 100),
+            ratePoint(3, 6, 150),
+            ratePoint(4, 2, 50),
+          ],
+          first: { day: 2, rate: expect.closeTo(4) },
+          change: expect.closeTo(-0.5),
+        },
+        {
+          league: "Ember",
+          start: { kind: "late", first: 3 },
+          series: [
+            { kind: "no-data", day: 0 },
+            { kind: "no-data", day: 1 },
+            { kind: "no-data", day: 2 },
+            ratePoint(3, 5, 100),
+            ratePoint(4, 8, 160),
+          ],
+          first: { day: 3, rate: expect.closeTo(5) },
+          change: expect.closeTo(0.6),
+        },
+      ]);
     },
   );
 });
@@ -907,7 +1045,7 @@ test("gives the average listing count in the overview's facts for a League where
         fewListings: "hidden" | "shown",
         item: StashItemId | undefined,
       ) => {
-        const answer = await readStash({
+        return rankedStash({
           reader,
           query: {
             realm,
@@ -920,9 +1058,6 @@ test("gives the average listing count in the overview's facts for a League where
           },
           item,
         });
-        if (answer.kind !== "ranked")
-          throw new Error(`expected a ranking, got ${answer.kind}`);
-        return answer;
       };
       const { risers } = await rankedWith("shown", undefined);
       const factsOf = async (name: string, fewListings: "hidden" | "shown") => {
