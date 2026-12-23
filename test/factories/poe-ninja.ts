@@ -540,14 +540,26 @@ function stashHistory(
   );
 }
 
-/** A stash item's history from its daily prices as served, oldest first up to the league's last day, null on a day nobody listed it. */
+/**
+ * A stash item's history from its daily prices as served, oldest first up to the league's last day, null on a day nobody listed it.
+ * `counts` gives each of those days its listing count (default: 20 on the first, one more each day); a null day's count is not served.
+ */
 export function pricedStashHistory(
   prices: readonly (number | null)[],
+  { counts }: { counts?: readonly number[] } = {},
 ): StashHistoryEntry[] {
+  if (counts !== undefined && counts.length !== prices.length)
+    throw new Error("a priced history needs one listing count per day");
   return prices.flatMap((value, index) =>
     value === null
       ? []
-      : [{ count: 20 + index, value, daysAgo: prices.length - 1 - index }],
+      : [
+          {
+            count: counts?.[index] ?? 20 + index,
+            value,
+            daysAgo: prices.length - 1 - index,
+          },
+        ],
   );
 }
 

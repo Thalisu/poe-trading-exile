@@ -83,6 +83,9 @@ export type HistoryPoint = {
 /** How many listings poe.ninja priced the item from on one day; never a Volume. */
 export type ListingCount = Brand<number, "ListingCount">;
 
+/** A Stash item's average daily listing count over a Window; never a Volume, and not one day's ListingCount. */
+export type AverageListings = Brand<number, "AverageListings">;
+
 /** One day of a Stash item, its rate in the currency poe.ninja priced it in that day, which the history itself does not name. */
 export type StashPoint = Pick<HistoryPoint, "day" | "rate"> & {
   readonly listings: ListingCount;
@@ -110,4 +113,14 @@ export function volume(value: number): Volume {
     throw new RangeError(`Volume must be finite and >= 0, got ${value}`);
   }
   return value as Volume;
+}
+
+/** Brands an average daily listing count; throws a RangeError unless it is finite and >= 0. */
+export function averageListings(value: number): AverageListings {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(
+      `Average listings must be finite and >= 0, got ${value}`,
+    );
+  }
+  return value as AverageListings;
 }

@@ -90,7 +90,7 @@ export type ItemStart =
   | { readonly kind: "day-zero" }
   | { readonly kind: "late"; readonly first: LeagueDay };
 
-export type VolumeMark = { readonly kind: "normal" } | { readonly kind: "low" };
+type FloorMark = { readonly kind: "normal" } | { readonly kind: "low" };
 
 export type RankChip =
   | {
@@ -98,7 +98,7 @@ export type RankChip =
       readonly league: LeagueName;
       readonly rank: Rank;
       readonly table: Table;
-      readonly mark: VolumeMark;
+      readonly mark: FloorMark;
     }
   | { readonly kind: "under-floor"; readonly league: LeagueName }
   | { readonly kind: "not-traded"; readonly league: LeagueName }
@@ -109,7 +109,7 @@ export type Standing =
       readonly kind: "ranked";
       readonly rank: Rank;
       readonly table: Table;
-      readonly mark: VolumeMark;
+      readonly mark: FloorMark;
     }
   | { readonly kind: "under-floor" };
 
@@ -128,23 +128,41 @@ export type RankedItem = {
   readonly image: ImagePath | null;
 };
 
-export type RankedRow = {
-  readonly item: RankedItem;
-  readonly rank: Rank;
-  readonly change: Change;
-  readonly volume: Volume;
-  readonly series: readonly SeriesPoint[];
-  readonly start: ItemStart;
-  readonly mark: VolumeMark;
-  readonly chips: readonly RankChip[];
+/** What one ranking is about: its type, the items it ranks and what each row carries beside the shared fields. */
+export type Market = {
+  readonly type: string;
+  readonly item: {
+    readonly itemId: string;
+    readonly name: string;
+    readonly image: ImagePath | null;
+  };
+  readonly row: object;
 };
 
-export type RankingAnswer =
+export type ExchangeMarket = {
+  readonly type: EconomyType;
+  readonly item: RankedItem;
+  readonly row: { readonly volume: Volume };
+};
+
+export type RankedRowOf<M extends Market> = {
+  readonly item: M["item"];
+  readonly rank: Rank;
+  readonly change: Change;
+  readonly series: readonly SeriesPoint[];
+  readonly start: ItemStart;
+  readonly mark: FloorMark;
+  readonly chips: readonly RankChip[];
+} & M["row"];
+
+export type RankedRow = RankedRowOf<ExchangeMarket>;
+
+export type RankingAnswerOf<M extends Market> =
   | { readonly kind: "nothing-selected" }
   | {
       readonly kind: "none-synced";
       readonly league: LeagueName;
-      readonly type: EconomyType;
+      readonly type: M["type"];
     }
   | {
       readonly kind: "base-unsynced";
@@ -154,9 +172,11 @@ export type RankingAnswer =
   | {
       readonly kind: "ranked";
       readonly leagues: readonly [LeagueReach, ...LeagueReach[]];
-      readonly risers: readonly RankedRow[];
-      readonly fallers: readonly RankedRow[];
+      readonly risers: readonly RankedRowOf<M>[];
+      readonly fallers: readonly RankedRowOf<M>[];
     };
+
+export type RankingAnswer = RankingAnswerOf<ExchangeMarket>;
 
 /** Rate over the rate at the item's first data point inside the Window, times 100: 100 at that point. */
 export type Index = Brand<number, "Index">;

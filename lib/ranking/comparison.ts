@@ -1,13 +1,8 @@
-import { BASE_CURRENCY_ITEMS, toBaseCurrency } from "@/lib/economy/conversion";
-import {
-  type ItemId,
-  type LeagueName,
-  type Rate,
-  leagueDay,
-} from "@/lib/economy/types";
+import { type ItemId, type Rate, leagueDay } from "@/lib/economy/types";
 import type {
   ComparedPoint,
   ComparisonAnswer,
+  ExchangeMarket,
   Index,
   ItemStart,
   LeagueFacts,
@@ -17,13 +12,15 @@ import type {
   Standing,
   Table,
 } from "@/lib/ranking/contract";
+import { readExchange } from "@/lib/ranking/exchange-market";
 import {
   leagueDayOf,
   rankLeague,
   reachOf,
   unrankedRow,
 } from "@/lib/ranking/league-tables";
-import type { LeagueStore, RankingInputs } from "@/lib/store/contract";
+import type { LeagueRead, MarketReading } from "@/lib/ranking/market";
+import type { LeagueStore } from "@/lib/store/contract";
 
 /** Compares one item of the ranked type across every selected League over the query's Window, reading the store only. */
 export async function readComparison(args: {
@@ -31,39 +28,23 @@ export async function readComparison(args: {
   query: RankingQuery;
   item: ItemId;
 }): Promise<ComparisonAnswer> {
-  const { query, reader, item } = args;
-  const { leagues } = query;
+  const { query, item } = args;
+  const reading = await readExchange(args);
+  const { leagues } = reading;
   switch (leagues.kind) {
     case "none":
       return { kind: "nothing-selected" };
     case "some": {
-      const names = [leagues.rankBy, ...leagues.others];
-      const inputs = await Promise.all(
-        names.map((league) =>
-          reader.rankingInputs({
-            league: { realm: query.realm, name: league },
-            type: query.type,
-            throughDay: query.upTo,
-            base: BASE_CURRENCY_ITEMS[query.base],
-          }),
-        ),
-      );
-      const rankByInputs = inputs[0];
-      if (
-        rankByInputs?.kind === "read" &&
-        rankByInputs.base.kind === "unsynced"
-      ) {
+      const { rankBy, others } = leagues;
+      if (rankBy.read.kind === "base-unsynced") {
         return {
           kind: "base-unsynced",
-          league: leagues.rankBy,
+          league: rankBy.league,
           base: query.base,
         };
       }
-      const [first, ...rest] = names.map((league, index) =>
-        compareLeague(league, inputs[index], item, query),
-      );
-      if (first === undefined)
-        throw new RangeError("A selection holds at least one League");
+      const first = compareLeague(rankBy, item, reading);
+      const rest = others.map((other) => compareLeague(other, item, reading));
       const all = [first, ...rest];
       const held = all.find((entry) => entry.held !== undefined)?.held;
       if (held === undefined)
@@ -80,8 +61,8 @@ export async function readComparison(args: {
         item: { itemId: item, name: held.name, image: held.image },
         leagues: comparisons,
         verdict:
-          leagues.others.length === 0
-            ? { kind: "only", league: leagues.rankBy }
+          others.length === 0
+            ? { kind: "only", league: rankBy.league }
             : {
                 kind: "agreement",
                 direction: rankByTable === "risers" ? "rose" : "fell",
@@ -102,30 +83,24 @@ function rankedTable(comparison: LeagueComparison): Table | undefined {
 }
 
 function compareLeague(
-  league: LeagueName,
-  inputs: RankingInputs | undefined,
+  { league, read }: LeagueRead<ExchangeMarket>,
   item: ItemId,
-  query: RankingQuery,
+  reading: MarketReading<ExchangeMarket>,
 ): {
   held: Pick<RankedItem, "name" | "image"> | undefined;
   comparison: LeagueComparison;
 } {
-  if (inputs === undefined)
-    throw new RangeError(`League ${league} was not read`);
-  if (inputs.kind === "unstarted")
+  if (read.kind === "unstarted")
     return { held: undefined, comparison: { kind: "not-started", league } };
-  const { base } = inputs;
-  if (base.kind === "unsynced")
+  if (read.kind === "base-unsynced")
     return { held: undefined, comparison: { kind: "base-unsynced", league } };
-  const reach = reachOf(
-    leagueDayOf(inputs.dayZero, inputs.lastDay),
-    query.upTo,
+  const reach = reachOf(leagueDayOf(read.dayZero, read.lastDay), reading.upTo);
+  const history = read.items.find(
+    (candidate) => candidate.item.itemId === item,
   );
-  const history = inputs.items.find((candidate) => candidate.itemId === item);
-  const points =
-    history === undefined ? [] : toBaseCurrency({ item: history.points, base });
+  const points = history?.points ?? [];
   const rateByDay = new Map(
-    points.map((point) => [leagueDayOf(inputs.dayZero, point.day), point.rate]),
+    points.map((point) => [leagueDayOf(read.dayZero, point.day), point.rate]),
   );
   const firstPoint = points[0];
   if (history === undefined || firstPoint === undefined) {
@@ -134,16 +109,16 @@ function compareLeague(
       comparison: {
         kind: "not-traded",
         league,
-        dayZero: inputs.dayZero,
+        dayZero: read.dayZero,
         reach,
       },
     };
   }
   const anchor = firstPoint.rate;
-  const firstDay = leagueDayOf(inputs.dayZero, firstPoint.day);
+  const firstDay = leagueDayOf(read.dayZero, firstPoint.day);
   const start: ItemStart =
     firstDay > 0 ? { kind: "late", first: firstDay } : { kind: "day-zero" };
-  const lastShown = reach.kind === "capped" ? reach.last : query.upTo;
+  const lastShown = reach.kind === "capped" ? reach.last : reading.upTo;
   const series = Array.from(
     { length: lastShown + 1 },
     (_, offset): ComparedPoint => {
@@ -155,22 +130,19 @@ function compareLeague(
     },
   );
   const lastPoint = points[points.length - 1] ?? firstPoint;
-  const { change, volume } = unrankedRow(
-    inputs.dayZero,
-    { ...history, points },
-    query.volumeFloor,
+  const { change, volume } = unrankedRow<ExchangeMarket>(
+    read.dayZero,
+    history,
+    reading.measure,
   );
-  const tables = rankLeague(inputs, query);
-  let standing: Standing = { kind: "under-floor" };
-  for (const table of ["risers", "fallers"] as const) {
-    const found = tables?.[table].find((row) => row.item.itemId === item);
-    if (found !== undefined)
-      standing = { kind: "ranked", rank: found.rank, table, mark: found.mark };
-  }
+  const tables = rankLeague(read, reading);
+  const standing: Standing = tables?.standings.get(item) ?? {
+    kind: "under-floor",
+  };
   const facts: LeagueFacts = {
     first: { day: firstDay, rate: firstPoint.rate },
     last: {
-      day: leagueDayOf(inputs.dayZero, lastPoint.day),
+      day: leagueDayOf(read.dayZero, lastPoint.day),
       rate: lastPoint.rate,
     },
     change,
@@ -178,11 +150,11 @@ function compareLeague(
     volume,
   };
   return {
-    held: { name: history.name, image: history.image },
+    held: { name: history.item.name, image: history.item.image },
     comparison: {
       kind: "traded",
       league,
-      dayZero: inputs.dayZero,
+      dayZero: read.dayZero,
       series,
       start,
       reach,

@@ -1,16 +1,23 @@
+import type { PivotRates } from "@/lib/economy/conversion";
 import type { StashType } from "@/lib/economy/realms";
 import type {
   IsoDay,
   ItemId,
+  LeagueDay,
   LeagueRef,
   Rate,
   Realm,
+  StashItem,
   StashItemId,
   StashOverview,
   StashPoint,
 } from "@/lib/economy/types";
 import type { Conditional, Etag } from "@/lib/poe-ninja/client";
-import type { LeagueProgress, LeagueSyncState } from "@/lib/store/contract";
+import type {
+  LeagueProgress,
+  LeagueReader,
+  LeagueSyncState,
+} from "@/lib/store/contract";
 
 /** A pass exists only once every stash type's overview is stored, so its total is fixed when it begins. */
 export type StashPass =
@@ -60,6 +67,38 @@ export type PricedStashPoint = StashPoint & { readonly pair: ItemId };
 /** An item's history answer once priced; `missing` is a 404. */
 export type PricedStashAnswer =
   Conditional<readonly PricedStashPoint[]> | { readonly kind: "missing" };
+
+/** One Stash item's days of the Window, ascending, each still in the currency it was priced in. */
+type StashHistory = {
+  readonly item: StashItem;
+  readonly points: readonly PricedStashPoint[];
+};
+
+export type StashInputs =
+  | { readonly kind: "unstarted" }
+  | { readonly kind: "base-unsynced" }
+  | {
+      readonly kind: "read";
+      readonly dayZero: IsoDay;
+      /** The latest day of the Window any item of the type holds; Day 0 when none does. */
+      readonly lastDay: IsoDay;
+      readonly rates: PivotRates;
+      /** The type's items with at least one point in the Window, no longer listed ones included. */
+      readonly items: readonly StashHistory[];
+    };
+
+export type StashInputsReader = {
+  /** For one League and one type, in one statement: Day 0, the type's items with their points from Day 0 through Day 0 + throughDay and the Base currency's rates over those days. */
+  stashInputs(args: {
+    league: LeagueRef;
+    type: StashType;
+    throughDay: LeagueDay;
+    base: ItemId;
+  }): Promise<StashInputs>;
+};
+
+/** Everything the site reads from the store. */
+export type SiteReader = LeagueReader & StashInputsReader;
 
 export type StashStore = {
   /** Every stored League of the Realms, one without a pass included. */

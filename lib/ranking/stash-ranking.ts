@@ -1,0 +1,75 @@
+import {
+  BASE_CURRENCY_ITEMS,
+  stashToBaseCurrency,
+} from "@/lib/economy/conversion";
+import {
+  averageListings,
+  type ItemId,
+  type StashItemId,
+} from "@/lib/economy/types";
+import { type MarketRead, readLeagues } from "@/lib/ranking/market";
+import { rankMarket } from "@/lib/ranking/market-ranking";
+import type {
+  StashAnswer,
+  StashMarket,
+  StashQuery,
+} from "@/lib/ranking/stash-contract";
+import type {
+  StashInputs,
+  StashInputsReader,
+} from "@/lib/store/stash-contract";
+
+/** Ranks a stash type's items of the "Rank by" League by Change over the Window, with a rank chip per other selected League, reading the store only. */
+export async function readStash(args: {
+  reader: StashInputsReader;
+  query: StashQuery;
+  item: StashItemId | undefined;
+}): Promise<StashAnswer> {
+  const { reader, query } = args;
+  const base = BASE_CURRENCY_ITEMS[query.base];
+  const leagues = await readLeagues<StashMarket>({
+    leagues: query.leagues,
+    read: async (name) =>
+      stashRead(
+        await reader.stashInputs({
+          league: { realm: query.realm, name },
+          type: query.type,
+          throughDay: query.upTo,
+          base,
+        }),
+        base,
+      ),
+  });
+  const answer = rankMarket<StashMarket>({
+    type: query.type,
+    base: query.base,
+    upTo: query.upTo,
+    underFloor: query.fewListings,
+    measure: {
+      floor: query.listingFloor,
+      row: ({ average }) => ({ listings: averageListings(average) }),
+    },
+    leagues,
+  });
+  return answer.kind === "ranked"
+    ? { ...answer, overview: { kind: "closed" } }
+    : answer;
+}
+
+function stashRead(inputs: StashInputs, base: ItemId): MarketRead<StashMarket> {
+  if (inputs.kind !== "read") return inputs;
+  const { dayZero, lastDay, rates } = inputs;
+  return {
+    kind: "read",
+    dayZero,
+    lastDay,
+    items: inputs.items.map(({ item, points }) => ({
+      item,
+      points: stashToBaseCurrency({ points, rates, base }).map((point) => ({
+        day: point.day,
+        rate: point.rate,
+        amount: point.listings,
+      })),
+    })),
+  };
+}
