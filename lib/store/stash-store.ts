@@ -243,6 +243,7 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
               ) as t(pair, day, rate, listings)
               on conflict (realm, league, type, item_id, pair, day) do update
               set rate = excluded.rate, listings = excluded.listings
+              where (stash_item_history.rate, stash_item_history.listings) is distinct from (excluded.rate, excluded.listings)
             `;
           }
           await tx`

@@ -14,6 +14,7 @@ import { byHistoryKey } from "@/test/factories/served-history";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
+  localDatabase,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { storedStashHistory } from "@/test/helpers/stored-rows";
@@ -145,4 +146,101 @@ test("a Stash item's day recorded again against another currency replaces the da
       },
     ].sort(byHistoryKey),
   );
+});
+
+/** The transaction that last wrote each stored day of one Stash item, by day. */
+async function writersByDay(item: {
+  realm: string;
+  league: string;
+  type: string;
+  itemId: string;
+}): Promise<Map<string, string>> {
+  const rows = await localDatabase()<{ day: string; writer: string }[]>`
+    select day::text as day, xmin::text as writer
+    from stash_item_history
+    where realm = ${item.realm} and league = ${item.league}
+      and type = ${item.type} and item_id = ${item.itemId}
+  `;
+  return new Map(rows.map(({ day, writer }) => [day, writer]));
+}
+
+test("a Stash item's fresh history recorded again writes only the days whose rate or listings changed", async () => {
+  const realm = "poe2";
+  const type = "UniqueWeapons";
+  const pair = BASE_CURRENCY_ITEMS.exalted;
+  const at = new Date("2026-12-05T12:00:00Z");
+  const {
+    economyLeagues: [{ name }],
+  } = indexStateSchema.parse({
+    economyLeagues: [indexStateLeague(realm, "Runes of Aldur")],
+    oldEconomyLeagues: [],
+  });
+  const league = { realm, name } as const;
+  const overview = stashOverviewSchema({ realm }).parse(
+    stashOverview(realm, [{ id: 1001, name: "Steady Bow" }]),
+  );
+  const [{ itemId }] = overview.items;
+  const history = stashHistorySchema({ countedFrom: pricedDay("2026-12-05") });
+  const firstAnswer = history.parse([
+    { count: 20, value: 800.25, daysAgo: 2 },
+    { count: 21, value: 820.5, daysAgo: 1 },
+    { count: 22, value: 840.75, daysAgo: 0 },
+  ]);
+  const secondAnswer = history.parse([
+    { count: 20, value: 800.25, daysAgo: 2 },
+    { count: 21, value: 825.5, daysAgo: 1 },
+    { count: 30, value: 840.75, daysAgo: 0 },
+  ]);
+  const item = { realm, league: name, type, itemId };
+
+  const leagueStore = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const store = connectStashStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const record = (points: typeof firstAnswer) =>
+    store.recordStashItem({
+      league,
+      type,
+      itemId,
+      answer: {
+        kind: "fresh",
+        value: points.map((point) => ({ ...point, pair })),
+        etag: null,
+      },
+      at,
+    });
+  let firstWriters: Map<string, string>;
+  try {
+    await leagueStore.recordListing({
+      realm,
+      leagues: [{ name, standing: "current" }],
+      etag: null,
+    });
+    await store.beginStashPass({
+      league,
+      listings: [
+        { type, answer: { kind: "fresh", value: overview, etag: null } },
+      ],
+      at,
+    });
+    await record(firstAnswer);
+    firstWriters = await writersByDay(item);
+    await record(secondAnswer);
+  } finally {
+    await store.close();
+    await leagueStore.close();
+  }
+
+  const writers = await writersByDay(item);
+  const stored = await storedStashHistory(league);
+  expect(
+    stored.sort(byHistoryKey).map(({ day, rate, listings }) => ({
+      day,
+      rate,
+      listings,
+      rewritten: writers.get(day) !== firstWriters.get(day),
+    })),
+  ).toEqual([
+    { day: "2026-12-03", rate: 800.25, listings: 20, rewritten: false },
+    { day: "2026-12-04", rate: 825.5, listings: 21, rewritten: true },
+    { day: "2026-12-05", rate: 840.75, listings: 30, rewritten: true },
+  ]);
 });
