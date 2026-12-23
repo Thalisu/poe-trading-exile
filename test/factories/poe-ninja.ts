@@ -69,10 +69,45 @@ export type TypeEconomy = {
   details: Record<string, ExchangeDetails>;
 };
 
+/** The fields of a stash line that say which item it prices; poe.ninja leaves out the ones that do not apply. */
+type StashLineIdentity = {
+  id: number;
+  name: string;
+  /** Absolute, on `https://web.poecdn.com`, unlike the exchange's image paths. */
+  icon?: string;
+  variant?: string;
+  links?: number;
+  baseType?: string;
+  levelRequired?: number;
+  detailsId: string;
+};
+
+export type Poe1StashLine = StashLineIdentity & {
+  chaosValue: number;
+  count: number;
+  listingCount: number;
+};
+
+export type Poe2StashLine = StashLineIdentity & {
+  /** The name and base type spelled out, not the id the item is asked for by: that is `id`. */
+  itemId: string;
+  primaryValue: number;
+  listingCount: number;
+};
+
+/** PoE 1's stash overview carries no `core`, PoE 2's does. */
+export type StashOverview =
+  { lines: Poe1StashLine[] } | { core: ExchangeCore; lines: Poe2StashLine[] };
+
+/** One stash `type` of one league. */
+export type StashTypeEconomy = { overview: StashOverview };
+
 /** What poe.ninja serves for one realm: its index-state and the economy of each league, keyed by league name then type. */
 export type RealmScenario = {
   indexState: IndexState;
   economies: Record<string, Record<string, TypeEconomy>>;
+  /** The stash economy of each league, keyed by league name then stash type; a type left out answers 404. */
+  stash?: Record<string, Record<string, StashTypeEconomy>>;
 };
 
 export type PoeNinjaScenario = Partial<Record<Realm, RealmScenario>>;
@@ -136,6 +171,51 @@ function exchangeCore(realm: Realm): ExchangeCore {
         rates: { chaos: 32.5, exalted: 410 },
         primary: "divine",
         secondary: "chaos",
+      };
+}
+
+/** An item to list in a stash overview; `image` is its path on the PoE CDN, left out for an item served with no icon. */
+export type StashItem = Omit<StashLineIdentity, "icon" | "detailsId"> & {
+  image?: string;
+};
+
+/** A stash type's overview as poe.ninja serves it for `realm`: one line per item, in the order given. */
+export function stashOverview(
+  realm: Realm,
+  items: readonly StashItem[],
+): StashOverview {
+  const lines = items.map(({ image, ...item }, index) => ({
+    ...item,
+    ...(image === undefined ? {} : { icon: `https://web.poecdn.com${image}` }),
+    detailsId: [
+      item.name,
+      item.variant,
+      item.baseType,
+      item.links && `${item.links}l`,
+      item.levelRequired,
+    ]
+      .filter((part) => part !== undefined)
+      .join("-")
+      .toLowerCase()
+      .replace(/'/g, "")
+      .replace(/[^a-z0-9]+/g, "-"),
+    listingCount: 35 + index,
+  }));
+  return realm === "poe1"
+    ? {
+        lines: lines.map((line, index) => ({
+          ...line,
+          chaosValue: 100 * (index + 1),
+          count: 19 + index,
+        })),
+      }
+    : {
+        core: exchangeCore(realm),
+        lines: lines.map((line, index) => ({
+          ...line,
+          itemId: [line.name, line.baseType].filter(Boolean).join(" "),
+          primaryValue: 100 * (index + 1),
+        })),
       };
 }
 

@@ -53,6 +53,21 @@ export type OverviewItem = {
   readonly image: ImagePath | null;
 };
 
+/** The id poe.ninja asks one Stash item's history by; not an ItemId. */
+export type StashItemId = Brand<string, "StashItemId">;
+
+/** What sets one price apart from another of the same name, as one label, e.g. "6 links". */
+export type StashVariant = Brand<string, "StashVariant">;
+
+export type StashItem = {
+  readonly itemId: StashItemId;
+  readonly name: string;
+  /** Null when poe.ninja prices the item as one. */
+  readonly variant: StashVariant | null;
+  /** Null when poe.ninja's overview lists the item without an image. */
+  readonly image: ImagePath | null;
+};
+
 export type HistoryPoint = {
   readonly day: IsoDay;
   readonly rate: Rate;

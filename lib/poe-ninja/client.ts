@@ -1,7 +1,14 @@
 import type { Clock } from "@/lib/clock";
 import { z } from "zod";
-import type { EconomyType } from "@/lib/economy/realms";
-import type { Brand, DetailsId, LeagueName, Realm } from "@/lib/economy/types";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
+import type {
+  Brand,
+  DetailsId,
+  LeagueName,
+  LeagueRef,
+  Realm,
+  StashItem,
+} from "@/lib/economy/types";
 import {
   detailsSchema,
   etagSchema,
@@ -11,6 +18,7 @@ import {
   type ItemDetails,
   type Overview,
 } from "@/lib/poe-ninja/schemas";
+import { stashOverviewSchema } from "@/lib/poe-ninja/stash-schemas";
 
 export type Fetch = (input: URL, init?: RequestInit) => Promise<Response>;
 
@@ -82,6 +90,11 @@ export type PoeNinjaClient = {
     detailsId: DetailsId;
     etag: Etag | null;
   }): Promise<Conditional<ItemDetails>>;
+  stashOverview(args: {
+    league: LeagueRef;
+    type: StashType;
+    etag: Etag | null;
+  }): Promise<Conditional<readonly StashItem[]>>;
 };
 
 const REQUEST_INTERVAL_MS = 1000;
@@ -213,6 +226,14 @@ export function createPoeNinjaClient(deps: {
       url.searchParams.set("type", type);
       url.searchParams.set("id", detailsId);
       return read(url, detailsSchema, etag);
+    },
+    stashOverview({ league, type, etag }) {
+      const url = new URL(
+        `https://poe.ninja/${league.realm}/api/economy/stash/current/item/overview`,
+      );
+      url.searchParams.set("league", league.name);
+      url.searchParams.set("type", type);
+      return read(url, stashOverviewSchema, etag);
     },
   };
 }

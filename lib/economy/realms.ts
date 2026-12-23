@@ -33,3 +33,50 @@ export const REALM_TYPES = {
 } as const satisfies Record<Realm, readonly ["Currency", ...string[]]>;
 
 export type EconomyType = (typeof REALM_TYPES)[Realm][number];
+
+export const STASH_TYPES = {
+  poe1: [
+    "UniqueWeapon",
+    "UniqueArmour",
+    "UniqueAccessory",
+    "UniqueFlask",
+    "UniqueJewel",
+    "ForbiddenJewel",
+    "ShrineBelt",
+    "UniqueTincture",
+    "UniqueRelic",
+    "SkillGem",
+    "ImbuedGem",
+    "ClusterJewel",
+    "Map",
+    "BlightedMap",
+    "BlightRavagedMap",
+    "UniqueMap",
+    "ValdoMap",
+    "Invitation",
+    "Memory",
+    "IncursionTemple",
+    "ScryingOrb",
+    "BaseType",
+    "Flask",
+    "Beast",
+    "Vial",
+    "Wombgift",
+    "Corpse",
+    "Viscera",
+    "Incubator",
+  ],
+  poe2: [
+    "UniqueWeapons",
+    "UniqueArmours",
+    "UniqueAccessories",
+    "UniqueFlasks",
+    "UniqueCharms",
+    "UniqueJewels",
+    "UniqueSanctumRelics",
+    "UniqueTablets",
+    "PrecursorTablets",
+  ],
+} as const satisfies Record<Realm, readonly [string, ...string[]]>;
+
+export type StashType = (typeof STASH_TYPES)[Realm][number];

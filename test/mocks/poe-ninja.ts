@@ -194,6 +194,14 @@ export function fakePoeNinjaFetch(args: {
 
     const league = url.searchParams.get("league");
     const type = url.searchParams.get("type");
+    if (route === "economy/stash/current/item/overview") {
+      const stash =
+        league !== null && type !== null
+          ? realm.stash?.[league]?.[type]
+          : undefined;
+      return stash ? json(stash.overview) : notFound();
+    }
+
     const economy =
       league !== null && type !== null
         ? realm.economies[league]?.[type]

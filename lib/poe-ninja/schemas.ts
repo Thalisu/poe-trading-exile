@@ -35,7 +35,7 @@ export type Overview = {
 
 const detailsIdSchema = z.string().transform((id) => id as DetailsId);
 
-const imagePathSchema = z
+export const imagePathSchema = z
   .string()
   .refine(
     (image) =>
