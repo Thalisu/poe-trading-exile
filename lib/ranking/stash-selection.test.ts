@@ -181,3 +181,31 @@ test('reads the stash type, Leagues, "Rank by" League, League day N and few-list
     await store.close();
   }
 });
+
+test("reads the open item of a Stash address that is no whole number, such as an Exchange item's id, as no open item", async () => {
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    const openItemFor = async (item: string) => {
+      const selection = await readStashSelection({
+        reader,
+        realm: "poe1",
+        params: { item },
+      });
+      return selection.item;
+    };
+
+    expect({
+      stashItemId: await openItemFor("1001"),
+      exchangeItemId: await openItemFor("divine"),
+      digitsThenLetter: await openItemFor("1001a"),
+      decimal: await openItemFor("10.5"),
+    }).toEqual({
+      stashItemId: "1001",
+      exchangeItemId: undefined,
+      digitsThenLetter: undefined,
+      decimal: undefined,
+    });
+  } finally {
+    await reader.close();
+  }
+});

@@ -1,12 +1,19 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { EconomyType } from "@/lib/economy/realms";
-import type { ItemId, LeagueDay, LeagueName, Realm } from "@/lib/economy/types";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
+import type {
+  ItemId,
+  LeagueDay,
+  LeagueName,
+  Realm,
+  StashItemId,
+} from "@/lib/economy/types";
 import type {
   LeagueChoice,
   RankingQuery,
   RankingSelection,
   Selection,
 } from "@/lib/ranking/contract";
+import type { StashQuery } from "@/lib/ranking/stash-contract";
 
 /** One change to a selection, written into the address by selectionHref. */
 export type SelectionChange =
@@ -24,13 +31,33 @@ export type SelectionChange =
   | { readonly kind: "open"; readonly item: ItemId }
   | { readonly kind: "close" };
 
+/** One change to a Stash selection, written into the address by stashHref. */
+export type StashSelectionChange =
+  | Extract<
+      SelectionChange,
+      { kind: "base" | "check" | "uncheck" | "up-to" | "rank-by" | "close" }
+    >
+  | { readonly kind: "type"; readonly type: StashType }
+  | {
+      readonly kind: "few-listings";
+      readonly fewListings: StashQuery["fewListings"];
+    }
+  | { readonly kind: "open"; readonly item: StashItemId };
+
 export type LeagueChange = Extract<
   SelectionChange,
   { kind: "check" | "uncheck" | "rank-by" }
 >;
 
+/** What a League change needs of a selection, on either page. */
+type LeagueSelection = Pick<RankingSelection, "leagues"> & {
+  readonly query: Pick<RankingQuery, "leagues">;
+};
+
 /** The query's selected Leagues, "Rank by" first. */
-export function selectedNames(query: RankingQuery): readonly LeagueName[] {
+export function selectedNames(
+  query: LeagueSelection["query"],
+): readonly LeagueName[] {
   return query.leagues.kind === "some"
     ? [query.leagues.rankBy, ...query.leagues.others]
     : [];
@@ -38,7 +65,7 @@ export function selectedNames(query: RankingQuery): readonly LeagueName[] {
 
 /** The selected Leagues and "Rank by" after one League change; unchecking "Rank by" hands it to the next checked League in listing order. */
 export function leaguesAfter(
-  selection: RankingSelection,
+  selection: LeagueSelection,
   change: LeagueChange,
 ): {
   readonly names: readonly LeagueName[];
@@ -85,13 +112,13 @@ export function leaguesAfter(
  * The selection after checking, unchecking or ranking by one League, as the address selectionHref writes for that change reopens it.
  * The controls show it while that address loads, so a second change made meanwhile builds on the first.
  */
-export function applyLeagueChange({
+export function applyLeagueChange<S extends LeagueSelection>({
   selection,
   change,
 }: {
-  selection: RankingSelection;
+  selection: S;
   change: LeagueChange;
-}): RankingSelection {
+}): S {
   const { names, rankBy } = leaguesAfter(selection, change);
   const leagues: Selection =
     rankBy === undefined

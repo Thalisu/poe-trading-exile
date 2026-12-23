@@ -1,18 +1,29 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
-import { REALM_TYPES } from "@/lib/economy/realms";
-import { leagueDay } from "@/lib/economy/types";
+import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
+import { leagueDay, type StashItemId } from "@/lib/economy/types";
+import { stashOverviewSchema } from "@/lib/poe-ninja/stash-schemas";
 import {
   readAddress,
   realmSwitchHref,
   selectionHref,
+  stashHref,
   type AddressParams,
 } from "@/lib/ranking/address";
-import type { RankingQuery, RankingSelection } from "@/lib/ranking/contract";
+import type {
+  RankingQuery,
+  RankingSelection,
+  Selection,
+} from "@/lib/ranking/contract";
 import { readRanking } from "@/lib/ranking/ranking";
 import { readSelection } from "@/lib/ranking/selection";
-import type { SelectionChange } from "@/lib/ranking/selection-change";
+import type {
+  SelectionChange,
+  StashSelectionChange,
+} from "@/lib/ranking/selection-change";
+import type { StashSelection } from "@/lib/ranking/stash-contract";
+import { readStashSelection } from "@/lib/ranking/stash-selection";
 import type { LeagueReader } from "@/lib/store/contract";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import { connectReader } from "@/lib/store/league-reader";
@@ -20,6 +31,7 @@ import { connectStore } from "@/lib/store/league-store";
 import {
   indexStateLeague,
   leagueEconomy,
+  stashOverview,
   type PoeNinjaScenario,
   type Realm,
 } from "@/test/factories/poe-ninja";
@@ -51,11 +63,31 @@ function addressParams(href: string): AddressParams {
   return params;
 }
 
+function othersAsSet(leagues: Selection): Selection {
+  return leagues.kind === "none"
+    ? leagues
+    : { ...leagues, others: [...leagues.others].sort() };
+}
+
 function withOthersAsSet(query: RankingQuery): RankingQuery {
-  if (query.leagues.kind === "none") return query;
+  return { ...query, leagues: othersAsSet(query.leagues) };
+}
+
+function stashItemId(realm: Realm, id: number): StashItemId {
+  const { items } = stashOverviewSchema({ realm }).parse(
+    stashOverview(realm, [{ id, name: "Listed item" }]),
+  );
+  return items[0].itemId;
+}
+
+function pickedOnStash({ query, askedUpTo, item }: StashSelection) {
   return {
-    ...query,
-    leagues: { ...query.leagues, others: [...query.leagues.others].sort() },
+    base: query.base,
+    type: query.type,
+    leagues: othersAsSet(query.leagues),
+    askedUpTo,
+    fewListings: query.fewListings,
+    item,
   };
 }
 
@@ -866,6 +898,177 @@ test("opens PoE 2's Exchange page in the Base currency of PoE 1's Cards page and
       item: undefined,
     });
     expect(switched).toEqual(openedWithBaseOnly);
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test("writes the address after any control change under the same Realm's Stash page, and reading it back gives the changed selection", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+
+    const realms = [
+      {
+        realm: "poe1",
+        names: { ranked: "Affliction", other: "Mirage", unchecked: "Covens" },
+      },
+      {
+        realm: "poe2",
+        names: {
+          ranked: "Dawn of the Hunt",
+          other: "Rise of the Abyssal",
+          unchecked: "Runes of Aldur",
+        },
+      },
+    ] as const;
+    for (const { realm, names } of realms) {
+      const [, startType, otherType] = STASH_TYPES[realm];
+      const openItem = stashItemId(realm, 1001);
+      const otherItem = stashItemId(realm, 1002);
+      const startingWith = (league: string | readonly string[]) =>
+        readStashSelection({
+          reader,
+          realm,
+          params: {
+            base: "chaos",
+            type: startType,
+            league,
+            rankBy: names.ranked,
+            upTo: "40",
+            fewListings: "shown",
+            item: "1001",
+          },
+        });
+      const start = await startingWith([names.other, names.ranked]);
+      const oneLeague = await startingWith(names.ranked);
+      const noLeague = await startingWith("");
+      if (start.query.upTo === start.askedUpTo)
+        throw new Error(
+          `expected the asked day past the selected Leagues in ${realm}, so the bounded day cannot pass for it`,
+        );
+      const stored = [...start.leagues.current, ...start.leagues.ended];
+      const leagueNamed = (name: string) => {
+        const found = stored.find((league) => league.name === name);
+        if (found === undefined)
+          throw new Error(`expected ${name} to be stored in ${realm}`);
+        return found.name;
+      };
+      const ranked = leagueNamed(names.ranked);
+      const other = leagueNamed(names.other);
+      const unchecked = leagueNamed(names.unchecked);
+
+      type Picked = ReturnType<typeof pickedOnStash>;
+      const startPicked: Picked = {
+        base: "chaos",
+        type: startType,
+        leagues: { kind: "some", rankBy: ranked, others: [other] },
+        askedUpTo: leagueDay(40),
+        fewListings: "shown",
+        item: openItem,
+      };
+      const steps: readonly {
+        step: string;
+        from?: StashSelection;
+        change: StashSelectionChange;
+        applied: Partial<Picked>;
+      }[] = [
+        {
+          step: "another Base currency",
+          change: { kind: "base", base: "exalted" },
+          applied: { base: "exalted" },
+        },
+        {
+          step: "another type",
+          change: { kind: "type", type: otherType },
+          applied: { type: otherType },
+        },
+        {
+          step: "a League checked",
+          change: { kind: "check", league: unchecked },
+          applied: {
+            leagues: {
+              kind: "some",
+              rankBy: ranked,
+              others: [other, unchecked],
+            },
+          },
+        },
+        {
+          step: "a League unchecked",
+          change: { kind: "uncheck", league: other },
+          applied: { leagues: { kind: "some", rankBy: ranked, others: [] } },
+        },
+        {
+          step: 'the "Rank by" League unchecked',
+          change: { kind: "uncheck", league: ranked },
+          applied: { leagues: { kind: "some", rankBy: other, others: [] } },
+        },
+        {
+          step: "the last League unchecked",
+          from: oneLeague,
+          change: { kind: "uncheck", league: ranked },
+          applied: { leagues: { kind: "none" } },
+        },
+        {
+          step: "another Base currency with no League selected",
+          from: noLeague,
+          change: { kind: "base", base: "exalted" },
+          applied: { base: "exalted", leagues: { kind: "none" } },
+        },
+        {
+          step: 'another "Rank by" League',
+          change: { kind: "rank-by", league: other },
+          applied: {
+            leagues: { kind: "some", rankBy: other, others: [ranked] },
+          },
+        },
+        {
+          step: 'another "Up to day"',
+          change: { kind: "up-to", day: leagueDay(50) },
+          applied: { askedUpTo: leagueDay(50) },
+        },
+        {
+          step: "few listings hidden",
+          change: { kind: "few-listings", fewListings: "hidden" },
+          applied: { fewListings: "hidden" },
+        },
+        {
+          step: "another item opened",
+          change: { kind: "open", item: otherItem },
+          applied: { item: otherItem },
+        },
+        {
+          step: "the open item closed",
+          change: { kind: "close" },
+          applied: { item: undefined },
+        },
+      ];
+      for (const { step, from = start, change, applied } of steps) {
+        const href = stashHref({ selection: from, change });
+        const address = new URL(href, "https://trading.example");
+        const reopened = await readStashSelection({
+          reader,
+          realm,
+          params: addressParams(href),
+        });
+        const expected = { ...startPicked, ...applied };
+        expect(
+          {
+            path: address.pathname,
+            realm: address.searchParams.getAll("realm"),
+            picked: pickedOnStash(reopened),
+          },
+          `${realm}: ${step}`,
+        ).toEqual({
+          path: `/${realm}/stash`,
+          realm: [],
+          picked: { ...expected, leagues: othersAsSet(expected.leagues) },
+        });
+      }
+    }
   } finally {
     await reader.close();
     await store.close();

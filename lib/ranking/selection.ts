@@ -15,7 +15,7 @@ const VOLUME_FLOOR: Volume = volume(10);
 
 /** The selected Leagues in the order the controls list them, the order of the "Rank by" tabs. */
 export function checkedLeagues(
-  selection: RankingSelection,
+  selection: Pick<RankingSelection, "leagues">,
 ): readonly LeagueName[] {
   return [...selection.leagues.current, ...selection.leagues.ended]
     .filter((choice) => choice.checked)
