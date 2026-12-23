@@ -17,6 +17,8 @@ export type HeldPageRequest = {
   readonly untilAsked: () => Promise<void>;
   /** Lets every request held so far, and any later one, through to the server. */
   readonly release: () => void;
+  /** Waits until every request held so far has its whole answer; it needs `release` first. */
+  readonly untilAnswered: () => Promise<void>;
 };
 
 /**
@@ -32,12 +34,12 @@ export async function holdPageRequest(
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
-  let held = 0;
+  const held: Request[] = [];
   await page.route(
     (url) => url.pathname === pathname,
     async (route) => {
       if (isPageRequest(route.request())) {
-        held += 1;
+        held.push(route.request());
         await released;
       }
       await route.fallback();
@@ -46,8 +48,20 @@ export async function holdPageRequest(
   return {
     untilAsked: () =>
       expect
-        .poll(() => held, { message: `the App Router asks for ${pathname}` })
+        .poll(() => held.length, {
+          message: `the App Router asks for ${pathname}`,
+        })
         .toBeGreaterThan(0),
     release,
+    untilAnswered: async () => {
+      for (const request of held) {
+        const response = await request.response();
+        expect(
+          response,
+          `${pathname} is answered once released`,
+        ).not.toBeNull();
+        await response?.finished();
+      }
+    },
   };
 }
