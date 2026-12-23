@@ -85,6 +85,23 @@ export function pageAtPath({
     .find((ref) => realmPagePath(ref) === pathname);
 }
 
+/** Why an address opens no page, and the Realm the site stands on there. */
+export type NotFoundAddress = {
+  readonly kind: "no-divination-cards";
+  readonly realm: "poe2";
+};
+
+/** Why a route path is not found, or undefined when the path has no specific reason. */
+export function notFoundAt({
+  pathname,
+}: {
+  pathname: string;
+}): NotFoundAddress | undefined {
+  return pathname === "/poe2/cards"
+    ? { kind: "no-divination-cards", realm: "poe2" }
+    : undefined;
+}
+
 /** The given page in `realm`, or that Realm's Exchange page when the Realm does not have it (ADR 0011: no PoE 2 Cards). */
 export function samePageIn({
   realm,

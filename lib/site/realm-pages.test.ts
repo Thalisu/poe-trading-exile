@@ -2,6 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   navbarLinks,
+  notFoundAt,
   pageAtPath,
   readRealmPage,
   realmPageParams,
@@ -103,4 +104,11 @@ test("lists PoE 1 alone as the Realm whose Cards page is prerendered, and both R
     { realm: "poe1" },
     { realm: "poe2" },
   ]);
+});
+
+test("answers PoE 2's Cards address as not found because PoE 2 has no divination cards, and keeps PoE 2 as the navbar's Realm", () => {
+  expect(notFoundAt({ pathname: "/poe2/cards" })).toEqual({
+    kind: "no-divination-cards",
+    realm: "poe2",
+  });
 });
