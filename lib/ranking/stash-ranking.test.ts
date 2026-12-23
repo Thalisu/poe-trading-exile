@@ -26,6 +26,7 @@ import {
   emptyLeagueTables,
 } from "@/test/helpers/local-database";
 import { rankedStash } from "@/test/helpers/ranked-stash";
+import { storedStashHistory } from "@/test/helpers/stored-rows";
 import { withSyncedLeagues } from "@/test/helpers/synced-leagues";
 
 beforeEach(async () => {
@@ -560,6 +561,111 @@ test("answers that none are synced, naming the type and the Rank by League, when
         kind: "ranked",
         risers: [],
         fallers: [],
+      });
+    },
+  );
+});
+
+test("answers that the Base currency is not synced, naming it and the Rank by League, when that League holds synced items of the stash type but no history of a Base currency that is not its Pivot", async () => {
+  const scenario = dawnScenario({
+    divineInChaos: [100, 100, 100, 100, 100],
+    items: [
+      {
+        id: 1001,
+        name: "Starforge",
+        chaosPrices: [100, 150, 200, 200, 200],
+        listings: [20, 20, 20, 20, 20],
+      },
+    ],
+  });
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const answerIn = (base: "divine" | "exalted") =>
+        readStash({
+          reader,
+          query: {
+            realm,
+            base,
+            type,
+            leagues: { kind: "some", rankBy: dawn, others: [] },
+            upTo: leagueDay(2),
+            fewListings: "shown",
+            listingFloor: averageListings(0),
+          },
+          item: undefined,
+        });
+
+      expect(await answerIn("divine")).toMatchObject({
+        kind: "ranked",
+        risers: [{ item: { name: "Starforge" } }],
+      });
+      expect(await answerIn("exalted")).toEqual({
+        kind: "base-unsynced",
+        league: "Dawn",
+        base: "exalted",
+      });
+    },
+  );
+});
+
+test("answers that none are synced, naming the type and the Rank by League, when that League has not started, although it holds synced items of the type", async () => {
+  const exchange = { firstDay: "2026-12-03", days: 3 };
+  const unstartedEconomy = leagueEconomy(realm, REALM_TYPES[realm], exchange);
+  for (const pair of unstartedEconomy.Currency.details["divine-orb"].pairs)
+    pair.history = [];
+  const stash = leagueStashEconomy(realm, STASH_TYPES[realm]);
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: {
+        economyLeagues: [
+          indexStateLeague(realm, "Dawn"),
+          indexStateLeague(realm, "Dusk"),
+        ],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        Dawn: unstartedEconomy,
+        Dusk: leagueEconomy(realm, REALM_TYPES[realm], exchange),
+      },
+      stash: { Dawn: stash, Dusk: stash },
+    },
+  };
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn", "Dusk"] },
+    async ({ store, reader, leagues: [dawn, dusk] }) => {
+      const states = await store.leagueStates({ realm });
+      expect(
+        Object.fromEntries(
+          states.map(({ league, start }) => [league.name, start.kind]),
+        ),
+      ).toEqual({ Dawn: "awaiting-day-zero", Dusk: "known" });
+      const dawnHistory = await storedStashHistory({ realm, name: dawn });
+      expect(dawnHistory.filter((row) => row.type === type)).not.toEqual([]);
+
+      const answerRankedBy = (rankBy: typeof dawn) =>
+        readStash({
+          reader,
+          query: {
+            realm,
+            base: "divine",
+            type,
+            leagues: { kind: "some", rankBy, others: [] },
+            upTo: leagueDay(2),
+            fewListings: "shown",
+            listingFloor: averageListings(0),
+          },
+          item: undefined,
+        });
+
+      expect(await answerRankedBy(dusk)).toMatchObject({ kind: "ranked" });
+      expect(await answerRankedBy(dawn)).toEqual({
+        kind: "none-synced",
+        league: "Dawn",
+        type: "UniqueWeapon",
       });
     },
   );
