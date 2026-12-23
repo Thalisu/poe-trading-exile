@@ -1,8 +1,9 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { ItemId, LeagueName } from "@/lib/economy/types";
-import type { LeagueReach, RankedRow, Table } from "@/lib/ranking/contract";
+import type { LeagueName } from "@/lib/economy/types";
+import type { LeagueReach, Table } from "@/lib/ranking/contract";
 import { BASE_LABELS, formatChange, formatVolume } from "./format";
 import { ItemIcon } from "./item-icon";
+import type { AnyItemId, AnyRow, PageSelection } from "./market";
 import { RankChip } from "./rank-chip";
 import { Sparkline } from "./sparkline";
 import "./change.css";
@@ -14,18 +15,20 @@ const TITLES: { readonly [T in Table]: string } = {
 };
 
 export function RankingTable(props: {
+  market: PageSelection["market"];
   table: Table;
-  rows: readonly RankedRow[];
+  rows: readonly AnyRow[];
   upTo: number;
   others: readonly LeagueName[];
   reaches: readonly LeagueReach[];
   base: BaseCurrency;
   /** The row the overview panel compares, highlighted; none while the panel is closed. */
-  selected: ItemId | undefined;
+  selected: AnyItemId | undefined;
   /** The one row Tab reaches across both tables; arrow keys move from there. */
-  tabStop: ItemId | undefined;
+  tabStop: AnyItemId | undefined;
 }) {
-  const { table, rows, upTo, others, reaches, base, selected, tabStop } = props;
+  const { market, table, rows, upTo, others } = props;
+  const { reaches, base, selected, tabStop } = props;
   const reachOf = (league: LeagueName) =>
     reaches.find((entry) => entry.league === league)?.reach;
   const titleId = `${table}-title`;
@@ -54,13 +57,15 @@ export function RankingTable(props: {
               >
                 Change
               </th>
-              <th
-                scope="col"
-                className="col-volume"
-                title="Average daily volume over the Window"
-              >
-                Volume
-              </th>
+              {market === "exchange" ? (
+                <th
+                  scope="col"
+                  className="col-volume"
+                  title="Average daily volume over the Window"
+                >
+                  Volume
+                </th>
+              ) : null}
               <th
                 scope="col"
                 className="col-spark"
@@ -102,7 +107,7 @@ export function RankingTable(props: {
                         from day {row.start.first}
                       </span>
                     ) : null}
-                    {row.mark.kind === "low" ? (
+                    {market === "exchange" && row.mark.kind === "low" ? (
                       <span
                         className="tag tag-low"
                         title="Traded under the volume floor over the Window"
@@ -115,7 +120,9 @@ export function RankingTable(props: {
                 <td className={`col-change num change-${table}`}>
                   {formatChange(row.change)}
                 </td>
-                <td className="col-volume num">{formatVolume(row.volume)}</td>
+                {"volume" in row ? (
+                  <td className="col-volume num">{formatVolume(row.volume)}</td>
+                ) : null}
                 <td className="col-spark">
                   <Sparkline
                     series={row.series}

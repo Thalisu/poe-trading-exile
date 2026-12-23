@@ -1,11 +1,14 @@
 import { systemClock } from "@/lib/clock";
 import type { Realm } from "@/lib/economy/types";
-import type { AddressParams } from "@/lib/ranking/address";
+import { stashHref, type AddressParams } from "@/lib/ranking/address";
+import { checkedLeagues } from "@/lib/ranking/selection";
+import { readStash } from "@/lib/ranking/stash-ranking";
 import { readStashSelection } from "@/lib/ranking/stash-selection";
 import { siteReader } from "@/lib/store/site-reader";
 import { readSyncStatus } from "@/lib/sync-status/sync-status";
 import { StashControlsBar } from "./controls-bar";
-import { SyncStatusProvider } from "./sync-status";
+import { RankingFrame } from "./ranking-frame";
+import { RankingWorkspace } from "./ranking-workspace";
 
 export async function StashScreen(props: {
   realm: Realm;
@@ -17,16 +20,33 @@ export async function StashScreen(props: {
     realm: props.realm,
     params: await props.searchParams,
   });
-  const { realm } = selection.query;
-  const status = await readSyncStatus({ reader, clock: systemClock, realm });
+  const { query, item } = selection;
+  const [answer, status] = await Promise.all([
+    readStash({ reader, query, item }),
+    readSyncStatus({ reader, clock: systemClock, realm: query.realm }),
+  ]);
 
   return (
-    <SyncStatusProvider
-      realm={realm}
-      shown={status.version}
-      leagues={status.leagues}
+    <RankingFrame
+      realm={query.realm}
+      status={status}
+      controls={<StashControlsBar selection={selection} />}
+      tabs={checkedLeagues(selection).map((league) => ({
+        league,
+        href: stashHref({ selection, change: { kind: "rank-by", league } }),
+      }))}
+      leagues={query.leagues}
+      answer={answer}
     >
-      <StashControlsBar selection={selection} />
-    </SyncStatusProvider>
+      {answer.kind === "ranked" ? (
+        <RankingWorkspace
+          page={{ market: "stash", selection }}
+          risers={answer.risers}
+          fallers={answer.fallers}
+          reaches={answer.leagues}
+          comparison={null}
+        />
+      ) : null}
+    </RankingFrame>
   );
 }
