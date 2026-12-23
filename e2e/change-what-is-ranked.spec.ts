@@ -1,5 +1,6 @@
 import { dayZeros } from "./data/day-zero";
 import {
+  chaosAtAHundredthOver,
   daily,
   fourItemsInThreeLeagues,
   known,
@@ -124,9 +125,6 @@ test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past 
   withSoleLeagues,
 }) => {
   const [poe1Day, poe2CurrentDay, poe2PreviousDay] = dayZeros(3);
-  // Chaos stays at a hundredth of a Divine in every League, so the Chaos Base currency ranks each League's items.
-  const chaosAtAHundredthOver = (days: number) =>
-    daily(Array.from({ length: days }, () => 0.01));
   // Nine League days, so "Up to day" reaches 7, past PoE 2's longest default League.
   const poe1League = await seedLeague(
     leagueWithItems({
@@ -222,6 +220,105 @@ test('switching the Realm to PoE 2 from a PoE 1 page on Chaos, "Up to day" past 
       await expect(page.getByRole("complementary")).toHaveCount(0);
       await expect(ranking.selectedRows).toHaveCount(0);
     },
+  );
+});
+
+test('switching the Realm to PoE 2 and back to PoE 1 opens the Exchange page of each, marked in the navbar, with Chaos, "Up to day" 2 and low volume shown as they were', async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const [poe1Day, poe2Day] = dayZeros(2);
+  // Four League days in each Realm, so both hold "Up to day" 2 and neither opens on it: the default is day 3. item-2 trades
+  // under the volume floor, so it ranks only while low volume is shown.
+  const poe1 = [
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 3,
+      synced: 3,
+      start: known(poe1Day),
+      histories: [...oneRiserOneFaller, daily([1, 1, 1.1, 1.4], 5)],
+      itemPrefix: "poe1-item",
+      secondaryHistory: chaosAtAHundredthOver(4),
+    }),
+  ] as const;
+  const poe2 = [
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 3,
+      synced: 3,
+      start: known(poe2Day),
+      histories: [
+        daily([1, 2, 3, 4]),
+        daily([1, 0.8, 0.6, 0.4]),
+        daily([1, 1, 1.2, 1.5], 5),
+      ],
+      itemPrefix: "poe2-item",
+      secondaryHistory: chaosAtAHundredthOver(4),
+    }),
+  ] as const;
+  const settings = {
+    base: "Chaos",
+    upToDay: 2,
+    lowVolumeShown: true,
+    itemsMatching: "item-",
+  } as const;
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
+
+  // Both Realms are held alone, since each switch opens the Realm's default Leagues and another flow's could take them
+  // over; PoE 1 first, as every flow takes the PoE 1 lock before the PoE 2 one.
+  await withSoleLeagues(poe1, "PoE 1 default", ([poe1League]) =>
+    withSoleLeagues(poe2, "PoE 2 default", async ([poe2League]) => {
+      await ranking.goto();
+
+      // Each change writes the address the next one builds on, so each waits for its own to land first.
+      await ranking.segment("Base currency", "Chaos").click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("base") === "chaos",
+      );
+      await ranking.upToDay.fill("2");
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("upTo") === "2",
+      );
+      await ranking.toggleLowVolume();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("lowVolume") === "shown",
+      );
+
+      await ranking.segment("Realm", "PoE 2").click();
+
+      await expect(page).toHaveURL((url) => url.pathname === "/poe2");
+      await navbar.expectRealmSelected("PoE 2");
+      await navbar.expectCurrentPage("Exchange");
+      await ranking.expectSelection({
+        ...settings,
+        rankBy: poe2League.name,
+        leagues: [poe2League.name],
+        risers: [
+          { item: "poe2-item-0", change: "+200%" },
+          { item: "poe2-item-2", change: "+20%", lowVolume: true },
+        ],
+        fallers: [{ item: "poe2-item-1", change: "-40%" }],
+      });
+
+      await ranking.segment("Realm", "PoE 1").click();
+
+      await expect(page).toHaveURL((url) => url.pathname === "/poe1");
+      await navbar.expectRealmSelected("PoE 1");
+      await navbar.expectCurrentPage("Exchange");
+      await ranking.expectSelection({
+        ...settings,
+        rankBy: poe1League.name,
+        leagues: [poe1League.name],
+        risers: [
+          { item: "poe1-item-0", change: "+50%" },
+          { item: "poe1-item-2", change: "+10%", lowVolume: true },
+        ],
+        fallers: [{ item: "poe1-item-1", change: "-30%" }],
+      });
+    }),
   );
 });
 

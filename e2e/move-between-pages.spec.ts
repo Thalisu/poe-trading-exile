@@ -28,7 +28,7 @@ test("the Exchange link from the Exchange page left at a full selection in Chaos
   const item1 = daily([1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2.5]);
   const item2 = daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.25]);
   const item3 = daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.2], 5);
-  const chaosAtAHundredth = daily(Array.from({ length: 8 }, () => 0.01));
+  const chaosAtAHundredth = chaosAtAHundredthOver(8);
   const ranking = new RankingPage(page);
 
   // Held alone, since the defaults read every PoE 1 League and another flow's could take them over. Both are current, so the

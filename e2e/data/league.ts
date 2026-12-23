@@ -26,6 +26,13 @@ export const corePair = {
 export const daily = (rates: readonly number[], volume = 100): HistoryDay[] =>
   rates.map((rate, day) => ({ day, rate, volume }));
 
+/**
+ * A `secondaryHistory` over the first `days` League days with Chaos still at a hundredth of a Divine, so an item's Change
+ * reads the same in the Chaos Base currency as in Divine.
+ */
+export const chaosAtAHundredthOver = (days: number): HistoryDay[] =>
+  daily(Array.from({ length: days }, () => 0.01));
+
 /** A League start under `corePair` whose Day 0 is `dayZero`. */
 export const known = (dayZero: string) => ({
   kind: "known" as const,
