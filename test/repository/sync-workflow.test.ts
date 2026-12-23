@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 
 import { readWorkflow, type WorkflowStep } from "@/test/helpers/workflows";
 
-test("runs every 4 hours and on demand, on the production branch's code, with the write role's URL from SYNC_DATABASE_URL", () => {
+test("runs every 8 hours and on demand, with a 6 hour timeout, on the production branch's code, with the write role's URL from SYNC_DATABASE_URL", () => {
   const workflow = readWorkflow("sync.yml");
   const steps = workflow.jobs?.sync?.steps ?? [];
   const checkout = steps.find((step) =>
@@ -14,11 +14,13 @@ test("runs every 4 hours and on demand, on the production branch's code, with th
   expect({
     crons: workflow.on?.schedule?.map((entry) => entry.cron),
     runsOnDemand: workflow.on ? "workflow_dispatch" in workflow.on : false,
+    timeoutMinutes: workflow.jobs?.sync?.["timeout-minutes"],
     checkedOutRef: checkout?.with?.ref,
     syncDatabaseUrl: syncStep?.env?.DATABASE_URL,
   }).toEqual({
-    crons: ["7 */4 * * *"],
+    crons: ["7 */8 * * *"],
     runsOnDemand: true,
+    timeoutMinutes: 360,
     checkedOutRef: "production",
     syncDatabaseUrl: "${{ secrets.SYNC_DATABASE_URL }}",
   });
