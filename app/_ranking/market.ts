@@ -39,3 +39,20 @@ export function overviewHref(
       });
   }
 }
+
+/** What each market measures an item by, in the page's own words: the Exchange counts trades, the Stash counts listings. */
+export const MARKET_COPY: {
+  readonly [M in PageSelection["market"]]: {
+    readonly amount: string;
+    readonly amountHint: string;
+  };
+} = {
+  exchange: {
+    amount: "Volume",
+    amountHint: "Average daily volume over the Window",
+  },
+  stash: {
+    amount: "Listings",
+    amountHint: "Average daily listing count over the Window",
+  },
+};

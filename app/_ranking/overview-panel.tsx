@@ -12,7 +12,7 @@ import {
   baseUnsyncedNote,
   formatChange,
   formatRate,
-  formatVolume,
+  formatAmount,
 } from "./format";
 import { ItemIcon } from "./item-icon";
 import { OverlayChart, type ChartScale } from "./overlay-chart";
@@ -238,7 +238,7 @@ function TradedFacts(props: {
       <td className="facts-num num" title={rank.hint}>
         {rank.text}
       </td>
-      <td className="facts-num num">{formatVolume(facts.volume)}</td>
+      <td className="facts-num num">{formatAmount(facts.volume)}</td>
     </>
   );
 }

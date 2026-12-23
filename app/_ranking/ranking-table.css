@@ -115,15 +115,15 @@
 }
 
 .col-change,
-.col-volume {
+.col-amount {
   text-align: right;
   white-space: nowrap;
 }
 
 .rows th.col-change,
-.rows th.col-volume,
+.rows th.col-amount,
 .rows td.col-change,
-.rows td.col-volume {
+.rows td.col-amount {
   text-align: right;
 }
 
@@ -132,7 +132,7 @@
   font-size: var(--text-m);
 }
 
-.col-volume {
+.col-amount {
   color: var(--ink-muted);
 }
 

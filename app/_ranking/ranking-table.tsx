@@ -1,9 +1,14 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
 import type { LeagueName } from "@/lib/economy/types";
 import type { LeagueReach, Table } from "@/lib/ranking/contract";
-import { BASE_LABELS, formatChange, formatVolume } from "./format";
+import { BASE_LABELS, formatChange, formatAmount } from "./format";
 import { ItemIcon } from "./item-icon";
-import type { AnyItemId, AnyRow, PageSelection } from "./market";
+import {
+  MARKET_COPY,
+  type AnyItemId,
+  type AnyRow,
+  type PageSelection,
+} from "./market";
 import { RankChip } from "./rank-chip";
 import { Sparkline } from "./sparkline";
 import "./change.css";
@@ -29,6 +34,7 @@ export function RankingTable(props: {
 }) {
   const { market, table, rows, upTo, others } = props;
   const { reaches, base, selected, tabStop } = props;
+  const copy = MARKET_COPY[market];
   const reachOf = (league: LeagueName) =>
     reaches.find((entry) => entry.league === league)?.reach;
   const titleId = `${table}-title`;
@@ -57,15 +63,9 @@ export function RankingTable(props: {
               >
                 Change
               </th>
-              {market === "exchange" ? (
-                <th
-                  scope="col"
-                  className="col-volume"
-                  title="Average daily volume over the Window"
-                >
-                  Volume
-                </th>
-              ) : null}
+              <th scope="col" className="col-amount" title={copy.amountHint}>
+                {copy.amount}
+              </th>
               <th
                 scope="col"
                 className="col-spark"
@@ -120,9 +120,9 @@ export function RankingTable(props: {
                 <td className={`col-change num change-${table}`}>
                   {formatChange(row.change)}
                 </td>
-                {"volume" in row ? (
-                  <td className="col-volume num">{formatVolume(row.volume)}</td>
-                ) : null}
+                <td className="col-amount num">
+                  {formatAmount("listings" in row ? row.listings : row.volume)}
+                </td>
                 <td className="col-spark">
                   <Sparkline
                     series={row.series}
