@@ -222,6 +222,16 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         if (answer.kind === "fresh") {
           const points = answer.value;
           if (points.length > 0) {
+            // A day in another currency is moved, not deleted: sync_writer has no delete grant.
+            await tx`
+              update stash_item_history h set pair = t.pair
+              from unnest(
+                ${points.map((point) => point.pair)}::text[],
+                ${points.map((point) => point.day)}::date[]
+              ) as t(pair, day)
+              where h.realm = ${league.realm} and h.league = ${league.name} and h.type = ${type} and h.item_id = ${itemId}
+                and h.day = t.day and h.pair <> t.pair
+            `;
             await tx`
               insert into stash_item_history (realm, league, type, item_id, pair, day, rate, listings)
               select ${league.realm}, ${league.name}, ${type}, ${itemId}, pair, day, rate, listings

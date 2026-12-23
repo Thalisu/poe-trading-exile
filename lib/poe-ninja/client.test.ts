@@ -14,6 +14,7 @@ import {
   type IndexState,
   type PoeNinjaScenario,
 } from "@/test/factories/poe-ninja";
+import { pricedDay } from "@/test/factories/priced-day";
 import { fakeClock } from "@/test/mocks/clock";
 import { fakePoeNinjaFetch } from "@/test/mocks/poe-ninja";
 
@@ -37,16 +38,6 @@ function oneLeagueScenario() {
     [realm]: { indexState, economies: { Covens: economy } },
   };
   return { scenario, indexState, economy };
-}
-
-/** `day` as the client reads it from the history of an exchange item priced on that day alone. */
-function pricedDay(day: string) {
-  const { Currency } = leagueEconomy(realm, ["Currency"], {
-    firstDay: day,
-    days: 1,
-  });
-  return detailsSchema.parse(Currency.details["divine-orb"]).pairs[0].points[0]
-    .day;
 }
 
 test("several answers asked for at once reach poe.ninja one at a time, each at least one second after the previous one started, and each caller gets the answer served for its URL", async () => {

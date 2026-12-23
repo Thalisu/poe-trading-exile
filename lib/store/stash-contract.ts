@@ -39,8 +39,7 @@ export type StashListing = {
 };
 
 export type StashPassStart =
-  | { readonly kind: "begun" }
-  | { readonly kind: "nothing-listed" };
+  { readonly kind: "begun" } | { readonly kind: "nothing-listed" };
 
 /** One stash type's items still to read in the running pass. */
 export type PendingStashType = {
@@ -87,7 +86,7 @@ export type StashStore = {
     type: StashType;
     currencies: ReadonlyMap<IsoDay, ItemId>;
   }): Promise<void>;
-  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. `unchanged` settles the item and leaves its history as stored. */
+  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` settles the item and leaves its history as stored. */
   recordStashItem(args: {
     league: LeagueRef;
     type: StashType;
