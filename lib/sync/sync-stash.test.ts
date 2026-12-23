@@ -511,6 +511,85 @@ test("a PoE 2 Stash pass cut short keeps the currency it settled for each day, s
   );
 });
 
+test("a run cut short during a Stash pass is resumed by the next run, which requests none of the Stash items the cut run stored and stores the rest", async () => {
+  const league = { realm: "poe1", name: "Covens" } as const;
+  const lastDay = "2026-12-05";
+  const stash = leagueStashEconomy("poe1", STASH_TYPES.poe1);
+  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
+  const { fetch, requests } = fakePoeNinjaFetch({
+    scenario: {
+      poe1: {
+        indexState: {
+          economyLeagues: [indexStateLeague("poe1", league.name)],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: {
+          [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+            firstDay: "2026-12-03",
+            days: 3,
+          }),
+        },
+        stash: { [league.name]: stash },
+      },
+    },
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({
+        league: league.name,
+        type: "UniqueMap",
+        itemId: "16002",
+      }),
+    ],
+  });
+  await runExchangeSync({ realm: "poe1", fetch, clock });
+
+  await expect(runStashSync({ realm: "poe1", fetch, clock })).rejects.toThrow(
+    PoeNinjaError,
+  );
+  const storedByCutRun = new Set(
+    (await storedStashHistory(league)).map(
+      ({ type, itemId }) => `${type} ${itemId}`,
+    ),
+  );
+  const leftByCutRun = Object.entries(stash)
+    .flatMap(([type, { histories }]) =>
+      Object.keys(histories ?? {}).map((itemId) => `${type} ${itemId}`),
+    )
+    .filter((item) => !storedByCutRun.has(item));
+  expect([...storedByCutRun]).toEqual(
+    expect.arrayContaining(["BaseType 22001", "UniqueMap 16001"]),
+  );
+  expect(leftByCutRun).toEqual(
+    expect.arrayContaining([
+      "UniqueMap 16002",
+      "UniqueMap 16003",
+      "UniqueWeapon 1001",
+    ]),
+  );
+
+  const requestsBeforeNextRun = requests.length;
+  await runStashSync({ realm: "poe1", fetch, clock });
+
+  const requestedByNextRun = requests
+    .slice(requestsBeforeNextRun)
+    .map(({ url }) => {
+      const { pathname, searchParams } = new URL(url);
+      return `${pathname} ${searchParams.get("type")} ${searchParams.get("id")}`;
+    });
+  expect(requestedByNextRun.sort()).toEqual(
+    leftByCutRun
+      .map((item) => `/poe1/api/economy/stash/current/item/history ${item}`)
+      .sort(),
+  );
+  const stored = await storedStashHistory(league);
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, { pair: "chaos", countedFrom: lastDay }).sort(
+      byHistoryKey,
+    ),
+  );
+});
+
 test("two variants of one name are stored as two Stash items, each with its own variant and its own history", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
   const name = "Kaom's Heart";
