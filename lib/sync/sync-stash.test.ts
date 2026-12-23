@@ -844,3 +844,120 @@ test("a League that has never finished a Stash pass gets its pass before a Leagu
     "Affliction",
   ]);
 }, 60_000);
+
+test("an ended League whose Stash pass is complete is never requested again, while one whose pass was still running when the League ended finishes it", async () => {
+  const finished = { realm: "poe1", name: "Affliction" } as const;
+  const cut = { realm: "poe1", name: "Mirage" } as const;
+  const lastDay = "2026-12-05";
+  const finishedStash = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
+    rate: 10,
+  });
+  const finishedStashServedLater = leagueStashEconomy(
+    "poe1",
+    STASH_TYPES.poe1,
+    { rate: 7 },
+  );
+  const cutStash = leagueStashEconomy("poe1", STASH_TYPES.poe1, { rate: 20 });
+
+  const served = (
+    standing: "current" | "ended",
+    stashOfFinished: Record<string, StashTypeEconomy>,
+  ): PoeNinjaScenario => {
+    const listed = [finished, cut].map(({ name }) =>
+      indexStateLeague("poe1", name),
+    );
+    const economy = leagueEconomy("poe1", REALM_TYPES.poe1, {
+      firstDay: "2026-12-03",
+      days: 3,
+    });
+    return {
+      poe1: {
+        indexState: {
+          economyLeagues: standing === "current" ? listed : [],
+          oldEconomyLeagues: standing === "ended" ? listed : [],
+          buildLeagues: [],
+        },
+        economies: { [finished.name]: economy, [cut.name]: economy },
+        stash: { [finished.name]: stashOfFinished, [cut.name]: cutStash },
+      },
+    };
+  };
+  const stashRequests = (requests: readonly ServedRequest[]) =>
+    requests
+      .map(({ url }) => new URL(url))
+      .filter(({ pathname }) => pathname.includes("/stash/"))
+      .map(
+        ({ pathname, searchParams }) =>
+          `${pathname} ${searchParams.get("league")} ${searchParams.get("type")} ${searchParams.get("id")}`,
+      )
+      .sort();
+
+  await expect(
+    syncExchangeThenStash({
+      realm: "poe1",
+      scenario: served("current", finishedStash),
+      at: `${lastDay}T12:00:00Z`,
+      interruptions: [
+        cutStashHistoryRequest({
+          league: cut.name,
+          type: "UniqueMap",
+          itemId: "16002",
+        }),
+      ],
+    }),
+  ).rejects.toThrow(PoeNinjaError);
+
+  const finishedHistory = servedStashHistory(finishedStash, {
+    pair: "chaos",
+    countedFrom: lastDay,
+  }).sort(byHistoryKey);
+  expect((await storedStashHistory(finished)).sort(byHistoryKey)).toEqual(
+    finishedHistory,
+  );
+  const storedByCutRun = new Set(
+    (await storedStashHistory(cut)).map(
+      ({ type, itemId }) => `${type} ${itemId}`,
+    ),
+  );
+  const leftByCutRun = Object.entries(cutStash)
+    .flatMap(([type, { histories }]) =>
+      Object.keys(histories ?? {}).map((itemId) => `${type} ${itemId}`),
+    )
+    .filter((item) => !storedByCutRun.has(item));
+  expect([...storedByCutRun]).toContain("UniqueMap 16001");
+  expect(leftByCutRun).toEqual(
+    expect.arrayContaining(["UniqueMap 16002", "UniqueWeapon 1001"]),
+  );
+
+  const laterRun = await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: served("ended", finishedStashServedLater),
+    at: "2026-12-09T12:00:00Z",
+  });
+
+  expect(stashRequests(laterRun)).toEqual(
+    leftByCutRun
+      .map(
+        (item) =>
+          `/poe1/api/economy/stash/current/item/history ${cut.name} ${item}`,
+      )
+      .sort(),
+  );
+  expect((await storedStashHistory(finished)).sort(byHistoryKey)).toEqual(
+    finishedHistory,
+  );
+  expect((await storedStashHistory(cut)).sort(byHistoryKey)).toEqual(
+    servedStashHistory(cutStash, {
+      pair: "chaos",
+      countedFrom: lastDay,
+    }).sort(byHistoryKey),
+  );
+
+  const lastRun = await syncExchangeThenStash({
+    realm: "poe1",
+    scenario: served("ended", finishedStashServedLater),
+    at: "2026-12-13T12:00:00Z",
+  });
+
+  expect(stashRequests(lastRun)).toEqual([]);
+}, 60_000);
