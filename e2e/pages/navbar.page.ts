@@ -70,6 +70,19 @@ export class Navbar {
       .toEqual([current]);
   }
 
+  /** Asserts no link is announced as the current page and no page link is underlined. Holds on a navbar not yet drawn, so it needs a settle point first. */
+  async expectNoCurrentPage(): Promise<void> {
+    await expect(
+      this.ranking.navbar.locator('[aria-current="page"]'),
+      "no link is announced as the current page",
+    ).toHaveCount(0);
+    await expect
+      .poll(() => this.underlinedPages(), {
+        message: "no page link is underlined",
+      })
+      .toEqual([]);
+  }
+
   /** The labels of the page links with an underline showing. The line is each link's `::after`, which no locator reaches. */
   private underlinedPages(): Promise<string[]> {
     return this.pageLinks.evaluateAll((links) =>

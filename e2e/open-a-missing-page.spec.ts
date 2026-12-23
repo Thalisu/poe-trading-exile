@@ -2,26 +2,61 @@ import { dayZeros } from "./data/day-zero";
 import { known, leagueWithItems, oneRiserOneFaller } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
 import { CardsPage } from "./pages/cards.page";
+import { Navbar } from "./pages/navbar.page";
 import { NotFoundPage } from "./pages/not-found.page";
 import { RankingPage } from "./pages/ranking.page";
 
-test("PoE 2's Cards address says PoE 2 has no divination cards, and does not open the Cards page", async ({
+test("PoE 2's Cards address says PoE 2 has no divination cards, under the navbar with PoE 2 selected and no page marked, and its link opens PoE 2's Exchange page, in the Base currency the address holds", async ({
   page,
 }) => {
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(ranking);
   const notFound = new NotFoundPage(page);
   const cards = new CardsPage(page);
-  const missingCardsAddress = "/poe2/cards";
 
-  await page.goto(missingCardsAddress);
+  // Chaos is not the default Base currency, so a link that dropped the trader's choice would show.
+  for (const { address, base } of [
+    { address: "/poe2/cards", base: undefined },
+    { address: "/poe2/cards?base=chaos", base: "chaos" },
+  ]) {
+    await test.step(address, async () => {
+      await page.goto(address);
 
-  await expect(
-    notFound.reason,
-    `${missingCardsAddress} says why it opens no page`,
-  ).toHaveText("PoE 2 has no divination cards.");
-  await expect(
-    cards.heading,
-    `${missingCardsAddress} does not show the Cards page`,
-  ).toHaveCount(0);
+      await expect(
+        notFound.reason,
+        `${address} says why it opens no page`,
+      ).toHaveText("PoE 2 has no divination cards.");
+      await expect(
+        cards.heading,
+        `${address} does not show the Cards page`,
+      ).toHaveCount(0);
+      await ranking.layout.expectUnderNavbar(
+        notFound.reason,
+        "the reason the address opens no page",
+      );
+      await navbar.expectRealmSelected("PoE 2");
+      // The navbar takes the page from the address again in the browser, so a mark it added there would only land once hydrated.
+      await ranking.untilInteractive();
+      await navbar.expectNoCurrentPage();
+
+      await notFound.exchangeLink("PoE 2").click();
+
+      await expect(
+        ranking.heading,
+        `the link on ${address} opens an Exchange page`,
+      ).toBeVisible();
+      await expect(
+        page,
+        `the link on ${address} opens PoE 2's Exchange page${base === undefined ? "" : " with the Base currency kept"}`,
+      ).toHaveURL(
+        (url) =>
+          url.pathname === "/poe2" &&
+          (base === undefined || url.searchParams.get("base") === base),
+      );
+      await navbar.expectRealmSelected("PoE 2");
+      await navbar.expectCurrentPage("Exchange");
+    });
+  }
 });
 
 test("any other unknown address, under an unknown Realm or under either known one, says the page is not found, with no divination-card reason and no ranking", async ({
