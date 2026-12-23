@@ -34,7 +34,10 @@ import {
   emptyLeagueTables,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
-import { storedStashHistory } from "@/test/helpers/stored-rows";
+import {
+  storedStashHistory,
+  storedStashItems,
+} from "@/test/helpers/stored-rows";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -506,4 +509,85 @@ test("a PoE 2 Stash pass cut short keeps the currency it settled for each day, s
       countedFrom: lastDay,
     }).sort(byHistoryKey),
   );
+});
+
+test("two variants of one name are stored as two Stash items, each with its own variant and its own history", async () => {
+  const league = { realm: "poe1", name: "Covens" } as const;
+  const name = "Kaom's Heart";
+  const stash = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
+    extraItemsByType: {
+      UniqueArmour: [
+        { id: 90001, name, baseType: "Glorious Plate" },
+        { id: 90002, name, baseType: "Glorious Plate", links: 6 },
+      ],
+    },
+    historiesByItem: {
+      90001: [
+        { count: 41, value: 12, daysAgo: 2 },
+        { count: 43, value: 13, daysAgo: 1 },
+        { count: 44, value: 11, daysAgo: 0 },
+      ],
+      90002: [
+        { count: 5, value: 900, daysAgo: 1 },
+        { count: 7, value: 950, daysAgo: 0 },
+      ],
+    },
+  });
+
+  await syncExchangeThenStash({
+    realm: league.realm,
+    scenario: {
+      poe1: {
+        indexState: {
+          economyLeagues: [indexStateLeague("poe1", league.name)],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: {
+          [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+            firstDay: "2026-12-03",
+            days: 3,
+          }),
+        },
+        stash: { [league.name]: stash },
+      },
+    },
+    at: "2026-12-05T12:00:00Z",
+  });
+
+  const history = (await storedStashHistory(league)).sort(byHistoryKey);
+  const hearts = (await storedStashItems(league))
+    .filter((item) => item.name === name)
+    .sort((a, b) => a.itemId.localeCompare(b.itemId))
+    .map(({ type, itemId, variant }) => ({
+      type,
+      variant,
+      history: history
+        .filter((row) => row.type === type && row.itemId === itemId)
+        .map(({ pair, day, rate, listings }) => ({
+          pair,
+          day,
+          rate,
+          listings,
+        })),
+    }));
+  expect(hearts).toEqual([
+    {
+      type: "UniqueArmour",
+      variant: null,
+      history: [
+        { pair: "chaos", day: "2026-12-03", rate: 12, listings: 41 },
+        { pair: "chaos", day: "2026-12-04", rate: 13, listings: 43 },
+        { pair: "chaos", day: "2026-12-05", rate: 11, listings: 44 },
+      ],
+    },
+    {
+      type: "UniqueArmour",
+      variant: "6 links",
+      history: [
+        { pair: "chaos", day: "2026-12-04", rate: 900, listings: 5 },
+        { pair: "chaos", day: "2026-12-05", rate: 950, listings: 7 },
+      ],
+    },
+  ]);
 });
