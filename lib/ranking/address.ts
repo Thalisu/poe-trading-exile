@@ -32,17 +32,21 @@ type FloorKey = (typeof FLOOR_KEYS)[keyof typeof FLOOR_KEYS];
 const firstOf = (value: unknown): unknown =>
   Array.isArray(value) ? value[0] : value;
 
-const addressSchema = z.object({
+const floorField = z.preprocess(
+  firstOf,
+  z.enum(["hidden", "shown"]).catch("hidden"),
+);
+
+const cardsShape = {
   base: z.preprocess(
     firstOf,
     z.enum(["divine", "chaos", "exalted"]).catch("divine"),
   ),
+};
+
+const rankingShape = {
+  ...cardsShape,
   type: z.preprocess(firstOf, z.string().optional().catch(undefined)),
-  league: z
-    .union([z.string(), z.array(z.string())])
-    .optional()
-    .catch(undefined),
-  rankBy: z.preprocess(firstOf, z.string().optional().catch(undefined)),
   upTo: z.preprocess(
     firstOf,
     z
@@ -52,11 +56,23 @@ const addressSchema = z.object({
       .pipe(z.number().int().min(1))
       .catch(DEFAULT_UP_TO),
   ),
-  lowVolume: z.preprocess(firstOf, z.enum(["hidden", "shown"]).catch("hidden")),
-  fewListings: z.preprocess(
-    firstOf,
-    z.enum(["hidden", "shown"]).catch("hidden"),
-  ),
+};
+
+/** What each page selects by and a Realm switch pressed on it carries: a key only one page has goes in that page's shape. */
+const PAGE_ADDRESSES = {
+  exchange: z.object({ ...rankingShape, [FLOOR_KEYS.exchange]: floorField }),
+  stash: z.object({ ...rankingShape, [FLOOR_KEYS.stash]: floorField }),
+  cards: z.object(cardsShape),
+} satisfies Record<RealmPage, z.ZodObject>;
+
+const addressSchema = z.object({
+  ...PAGE_ADDRESSES.exchange.shape,
+  ...PAGE_ADDRESSES.stash.shape,
+  league: z
+    .union([z.string(), z.array(z.string())])
+    .optional()
+    .catch(undefined),
+  rankBy: z.preprocess(firstOf, z.string().optional().catch(undefined)),
   item: z.preprocess(firstOf, z.string().min(1).optional().catch(undefined)),
 });
 
@@ -215,19 +231,22 @@ export function stashHref({
   return `${realmPagePath({ realm, page: "stash" })}?${search}`;
 }
 
+type Address = ReturnType<typeof readAddress>;
+
+type PageKey = {
+  [P in RealmPage]: keyof z.infer<(typeof PAGE_ADDRESSES)[P]>;
+}[RealmPage];
+
 /** The parts of an address a Realm switch carries over, as readAddress parsed them; everything else reads as the other Realm's default. */
-export type CarriedAddress = Pick<
-  ReturnType<typeof readAddress>,
-  "base" | "type" | "upTo"
-> &
-  Partial<Pick<ReturnType<typeof readAddress>, FloorKey>>;
+export type CarriedAddress = Pick<Address, keyof typeof rankingShape> &
+  Partial<Pick<Address, PageKey>>;
 
 const CARRIED_FROM: {
   readonly [P in RealmPage]: readonly (keyof CarriedAddress)[];
 } = {
-  exchange: ["base", "upTo", FLOOR_KEYS.exchange, "type"],
-  stash: ["base", "upTo", FLOOR_KEYS.stash, "type"],
-  cards: ["base"],
+  exchange: PAGE_ADDRESSES.exchange.keyof().options,
+  stash: PAGE_ADDRESSES.stash.keyof().options,
+  cards: PAGE_ADDRESSES.cards.keyof().options,
 };
 
 /**
