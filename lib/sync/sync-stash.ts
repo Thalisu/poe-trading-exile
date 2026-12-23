@@ -17,6 +17,7 @@ import {
 } from "@/lib/poe-ninja/client";
 import type {
   PendingStashType,
+  PricedStashPoint,
   StashListing,
   StashStore,
 } from "@/lib/store/stash-contract";
@@ -69,6 +70,23 @@ async function sampledCurrencies(args: {
   return { answers, currencyOn: (day) => currencies.get(day) };
 }
 
+/** `answer` with each point priced; dropping a point drops the etag, so no later "unchanged" stands for a day never stored. */
+function pricedAnswer(
+  answer: Conditional<readonly StashPoint[]>,
+  currencyOn: TypeCurrencies["currencyOn"],
+): Conditional<readonly PricedStashPoint[]> {
+  if (answer.kind === "unchanged") return answer;
+  const value = answer.value.flatMap((point) => {
+    const pair = currencyOn(point.day);
+    return pair === undefined ? [] : [{ ...point, pair }];
+  });
+  return {
+    kind: "fresh",
+    value,
+    etag: value.length === answer.value.length ? answer.etag : null,
+  };
+}
+
 async function syncStashType(args: {
   league: LeagueRef;
   pending: PendingStashType;
@@ -93,16 +111,7 @@ async function syncStashType(args: {
       league,
       type,
       itemId,
-      answer:
-        history.kind === "fresh"
-          ? {
-              ...history,
-              value: history.value.flatMap((point) => {
-                const pair = currencyOn(point.day);
-                return pair === undefined ? [] : [{ ...point, pair }];
-              }),
-            }
-          : history,
+      answer: pricedAnswer(history, currencyOn),
       at: new Date(args.clock.now()),
     });
   }
@@ -116,7 +125,7 @@ async function syncStashType(args: {
  * of each pending item is then read and recorded, and the pass completed. In PoE 1 every day is recorded
  * against its type's currency. In PoE 2 that currency holds for the latest day only, so a sample of each
  * type's pending items is read first, without etags, to settle the currency of each day; a day left
- * unsettled is not recorded.
+ * unsettled is not recorded, and its item is recorded without an etag, so its next pass reads the whole history again.
  * A League whose pass is complete is left alone, as is an ended League with no stored last day, whose
  * history's days could not be dated. Any failed request rejects and ends the run.
  */

@@ -97,8 +97,7 @@ export type Poe2StashLine = StashLineIdentity & {
 
 /** PoE 1's stash overview carries no `core`; PoE 2's does, though it may leave it out of a type it lists nothing for. */
 export type StashOverview =
-  | { lines: Poe1StashLine[] }
-  | { core?: ExchangeCore; lines: Poe2StashLine[] };
+  { lines: Poe1StashLine[] } | { core?: ExchangeCore; lines: Poe2StashLine[] };
 
 /** One day poe.ninja priced a stash item; a day nobody listed it has no entry. */
 export type StashHistoryEntry = {
@@ -541,6 +540,17 @@ function stashHistory(
   );
 }
 
+/** A stash item's history from its daily prices as served, oldest first up to the league's last day, null on a day nobody listed it. */
+export function pricedStashHistory(
+  prices: readonly (number | null)[],
+): StashHistoryEntry[] {
+  return prices.flatMap((value, index) =>
+    value === null
+      ? []
+      : [{ count: 20 + index, value, daysAgo: prices.length - 1 - index }],
+  );
+}
+
 /**
  * A PoE 2 stash item's history when its type's prices went from Exalted to Divine Orbs: `divinePrices` are its real
  * daily prices in Divine Orbs, oldest first from `firstDay` to the league's last day, null on a day nobody listed it.
@@ -562,17 +572,12 @@ export function switchingStashHistory(
     throw new Error("a switching history needs one exalted rate per day");
   const exaltedDays =
     (Date.parse(lastExaltedDay) - Date.parse(firstDay)) / 86_400_000 + 1;
-  return divinePrices.flatMap((price, index) =>
-    price === null
-      ? []
-      : [
-          {
-            count: 20 + index,
-            value:
-              index < exaltedDays ? price * exaltedPerDivine[index] : price,
-            daysAgo: divinePrices.length - 1 - index,
-          },
-        ],
+  return pricedStashHistory(
+    divinePrices.map((price, index) =>
+      price !== null && index < exaltedDays
+        ? price * exaltedPerDivine[index]
+        : price,
+    ),
   );
 }
 
