@@ -40,6 +40,7 @@ import {
 import {
   storedStashHistory,
   storedStashItems,
+  storedTableRows,
 } from "@/test/helpers/stored-rows";
 
 beforeEach(async () => {
@@ -863,6 +864,77 @@ test("a second Stash pass over a League stores each day of an item once, with th
     { ...item, day: "2026-12-07", rate: 9.5, listings: 37 },
   ]);
 });
+
+test("a second Stash pass requests no history for an item poe.ninja no longer lists and leaves it out of the pass's total, and a later pass that lists the item again requests its history again", async () => {
+  const league = { realm: "poe1", name: "Covens" } as const;
+  const type = "UniqueArmour";
+  const withoutItem = leagueStashEconomy("poe1", STASH_TYPES.poe1);
+  const withItem = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
+    extraItemsByType: { [type]: [{ id: 90001, name: "Kaom's Heart" }] },
+  });
+  const runPass = (
+    stash: Record<string, StashTypeEconomy>,
+    { lastDay, exchangeDays }: { lastDay: string; exchangeDays: number },
+  ) =>
+    syncExchangeThenStash({
+      realm: league.realm,
+      scenario: {
+        poe1: {
+          indexState: {
+            economyLeagues: [indexStateLeague("poe1", league.name)],
+            oldEconomyLeagues: [],
+            buildLeagues: [],
+          },
+          economies: {
+            [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
+              firstDay: "2026-12-03",
+              days: exchangeDays,
+            }),
+          },
+          stash: { [league.name]: stash },
+        },
+      },
+      at: `${lastDay}T12:00:00Z`,
+    });
+  const listedItems = (stash: Record<string, StashTypeEconomy>) =>
+    Object.entries(stash)
+      .flatMap(([listedType, { overview }]) =>
+        overview.lines.map(({ id }) => `${listedType} ${id}`),
+      )
+      .sort();
+  const itemsAskedFor = (requests: readonly ServedRequest[]) =>
+    requests
+      .map(({ url }) => new URL(url))
+      .filter(({ pathname }) =>
+        pathname.endsWith("/stash/current/item/history"),
+      )
+      .map(
+        ({ searchParams }) =>
+          `${searchParams.get("type")} ${searchParams.get("id")}`,
+      )
+      .sort();
+
+  await runPass(withItem, { lastDay: "2026-12-05", exchangeDays: 3 });
+
+  const secondPass = await runPass(withoutItem, {
+    lastDay: "2026-12-07",
+    exchangeDays: 5,
+  });
+  const { stash_passes: passes } = await storedTableRows(["stash_passes"]);
+  expect({
+    askedFor: itemsAskedFor(secondPass),
+    totals: passes.map((row) => JSON.parse(row).total),
+  }).toEqual({
+    askedFor: listedItems(withoutItem),
+    totals: [listedItems(withoutItem).length],
+  });
+
+  const thirdPass = await runPass(withItem, {
+    lastDay: "2026-12-09",
+    exchangeDays: 7,
+  });
+  expect(itemsAskedFor(thirdPass)).toEqual(listedItems(withItem));
+}, 60_000);
 
 const servedLeagues = (
   realm: Realm,
