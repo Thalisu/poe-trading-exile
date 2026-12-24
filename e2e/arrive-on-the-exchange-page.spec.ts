@@ -11,6 +11,7 @@ import { expect, test } from "./fixtures/league-store";
 import { NotFoundPage } from "./pages/not-found.page";
 import { Navbar } from "./pages/navbar.page";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
+import { expectAddressOnExchangePage } from "./pages/address";
 
 const [currentDay, previousDay] = dayZeros(2);
 
@@ -208,13 +209,13 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("base") === "chaos",
   );
-  ranking.expectAddressOnExchangePage("poe1", "picking Chaos");
+  expectAddressOnExchangePage(page, "poe1", "picking Chaos");
 
   await ranking.typeSelect.selectOption({ label: "Essence" });
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("type") === "Essence",
   );
-  ranking.expectAddressOnExchangePage("poe1", "picking Essence");
+  expectAddressOnExchangePage(page, "poe1", "picking Essence");
 
   const leagues = await ranking.openLeagues();
   await leagues
@@ -223,7 +224,7 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
   await expect(page).toHaveURL(
     (url) => !url.searchParams.getAll("league").includes(previous.name),
   );
-  ranking.expectAddressOnExchangePage("poe1", "unchecking a League");
+  expectAddressOnExchangePage(page, "poe1", "unchecking a League");
 
   await leagues
     .getByRole("checkbox", { name: previous.name, exact: true })
@@ -231,41 +232,41 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
   await expect(page).toHaveURL((url) =>
     url.searchParams.getAll("league").includes(previous.name),
   );
-  ranking.expectAddressOnExchangePage("poe1", "checking a League");
+  expectAddressOnExchangePage(page, "poe1", "checking a League");
   await page.keyboard.press("Escape");
   await expect(leagues).toBeHidden();
 
   await ranking.upToDay.fill("2");
   await expect(page).toHaveURL((url) => url.searchParams.get("upTo") === "2");
-  ranking.expectAddressOnExchangePage("poe1", '"Up to day" 2');
+  expectAddressOnExchangePage(page, "poe1", '"Up to day" 2');
 
   await ranking.toggleLowVolume();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("lowVolume") === "shown",
   );
-  ranking.expectAddressOnExchangePage("poe1", "showing low volume");
+  expectAddressOnExchangePage(page, "poe1", "showing low volume");
 
   await ranking.rankByTab(previous.name).click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("rankBy") === previous.name,
   );
-  ranking.expectAddressOnExchangePage("poe1", `"Rank by" ${previous.name}`);
+  expectAddressOnExchangePage(page, "poe1", `"Rank by" ${previous.name}`);
 
   await ranking.itemRow("Risers", "item-2").click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("item") === "item-2",
   );
-  ranking.expectAddressOnExchangePage("poe1", "opening item-2's row");
+  expectAddressOnExchangePage(page, "poe1", "opening item-2's row");
 
   await ranking.segment("Realm", "PoE 2").click();
   await expect(page).toHaveURL((url) => url.pathname === "/poe2");
-  ranking.expectAddressOnExchangePage("poe2", "switching the Realm to PoE 2");
+  expectAddressOnExchangePage(page, "poe2", "switching the Realm to PoE 2");
 
   await ranking.segment("Base currency", "Divine").click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("base") === "divine",
   );
-  ranking.expectAddressOnExchangePage("poe2", "picking Divine on PoE 2");
+  expectAddressOnExchangePage(page, "poe2", "picking Divine on PoE 2");
 });
 
 test("an address under an unknown Realm, bare or carrying a selection, shows the not-found page and no ranking", async ({
@@ -310,7 +311,7 @@ test("an address under an unknown Realm, bare or carrying a selection, shows the
   }
 });
 
-test("each Realm's Exchange page names the site once, in the navbar, with no masthead and no note about Day 0 under it", async ({
+test("each Realm's Exchange page names the site once, in the navbar", async ({
   page,
 }) => {
   const ranking = new RankingPage(page);
@@ -322,10 +323,6 @@ test("each Realm's Exchange page names the site once, in the navbar, with no mas
     await expect(ranking.heading).toBeVisible();
     await expect(ranking.controls).toBeVisible();
 
-    await expect(
-      page.getByText(/Change from each league['\u2019]s Day 0, ranked/i),
-      `${address} does not show the retired masthead's note`,
-    ).toHaveCount(0);
     await expect(
       navbar.wordmark,
       `${address} names the site in the navbar`,

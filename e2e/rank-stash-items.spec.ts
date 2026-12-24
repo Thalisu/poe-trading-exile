@@ -9,6 +9,7 @@ import { expect, test } from "./fixtures/league-store";
 import { Navbar } from "./pages/navbar.page";
 import { RankingPage } from "./pages/ranking.page";
 import { StashPage } from "./pages/stash.page";
+import { rankInChaosWithLowVolumeUpTo } from "./pages/ranking.flows";
 
 test('pressing Stash on PoE 1\'s Exchange page left in Chaos at another "Up to day", another "Rank by", low volume shown and an overview open opens the Stash page, marked and still in Chaos, with everything else at its defaults', async ({
   page,
@@ -70,7 +71,7 @@ test('pressing Stash on PoE 1\'s Exchange page left in Chaos at another "Up to d
 
       await ranking.goto();
 
-      await ranking.rankInChaosWithLowVolumeUpTo(7);
+      await rankInChaosWithLowVolumeUpTo(page, ranking, 7);
       await ranking.rankByTab(ended.name).click();
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("rankBy") === ended.name,

@@ -13,6 +13,7 @@ import { CardsPage } from "./pages/cards.page";
 import { Navbar } from "./pages/navbar.page";
 import { holdPageRequest } from "./pages/page-requests";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
+import { rankInChaosWithLowVolumeUpTo } from "./pages/ranking.flows";
 
 test("pressing Cards and then Exchange from the Exchange page left at a full selection in Chaos opens each marked and in Chaos, the Exchange page at its defaults, and going back returns the selection it had; pressing Exchange there reopens it at its defaults in Chaos, one Back away from that selection", async ({
   page,
@@ -61,7 +62,7 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
         rankBy: leagueA.name,
       });
 
-      await ranking.rankInChaosWithLowVolumeUpTo(7);
+      await rankInChaosWithLowVolumeUpTo(page, ranking, 7);
       await ranking.rankByTab(leagueB.name).click();
       await expect(page).toHaveURL(
         (url) => url.searchParams.get("rankBy") === leagueB.name,

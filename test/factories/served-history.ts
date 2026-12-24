@@ -1,4 +1,5 @@
-import type { StashTypeEconomy, TypeEconomy } from "@/test/factories/poe-ninja";
+import type { TypeEconomy } from "@/test/factories/poe-ninja";
+import type { StashTypeEconomy } from "@/test/factories/stash";
 import type {
   StoredHistoryRow,
   StoredStashHistoryRow,

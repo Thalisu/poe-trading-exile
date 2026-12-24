@@ -6,9 +6,9 @@ import { runSync } from "@/worker/run-sync";
 import {
   indexStateLeague,
   leagueEconomy,
-  leagueStashEconomy,
   type PoeNinjaScenario,
 } from "@/test/factories/poe-ninja";
+import { leagueStashEconomy } from "@/test/factories/stash";
 import { fakeClock } from "@/test/mocks/clock";
 import { fakePoeNinjaFetch } from "@/test/mocks/poe-ninja";
 import {

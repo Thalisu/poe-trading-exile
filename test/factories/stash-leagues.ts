@@ -2,14 +2,19 @@ import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import {
   indexStateLeague,
   leagueEconomy,
+  type PoeNinjaScenario,
+  type Realm,
+  type RealmScenario,
+} from "@/test/factories/poe-ninja";
+import {
   leagueStashEconomy,
   pricedStashHistory,
   stashOverview,
-  type PoeNinjaScenario,
-  type Realm,
   type StashHistoryEntry,
   type StashItem,
-} from "@/test/factories/poe-ninja";
+  switchingStashHistory,
+  type StashTypeEconomy,
+} from "@/test/factories/stash";
 
 type ServedStashItem = StashItem & {
   /** Daily prices in chaos from Day 0, null on a day nobody listed the item. */
@@ -107,3 +112,154 @@ export function dawnScenario({
     })),
   });
 }
+
+export const poe2TypesListingNothing = (): Record<string, StashTypeEconomy> =>
+  Object.fromEntries(
+    STASH_TYPES.poe2.map((type) => [
+      type,
+      { overview: stashOverview("poe2", []) },
+    ]),
+  );
+
+/** A PoE 2 stash type whose items' prices all went from Exalted to Divine Orbs after `lastExaltedDay`; see `switchingStashHistory`. */
+export function switchingType(
+  change: Parameters<typeof switchingStashHistory>[1],
+  items: readonly {
+    id: number;
+    name: string;
+    divinePrices: readonly (number | null)[];
+  }[],
+): StashTypeEconomy {
+  return {
+    overview: stashOverview(
+      "poe2",
+      items.map(({ id, name }) => ({ id, name })),
+    ),
+    histories: Object.fromEntries(
+      items.map(({ id, divinePrices }) => [
+        String(id),
+        switchingStashHistory(divinePrices, change),
+      ]),
+    ),
+  };
+}
+
+/** A PoE 2 League whose every price went from Exalted to Divine Orbs after `lastExaltedDay`: UniqueArmours lists one item, too few to settle its own days, and UniqueWeapons four. `jewelsLastExaltedDay` adds three UniqueJewels items whose prices went to Divine Orbs after that day instead. */
+export function leagueWithSingleArmour({
+  jewelsLastExaltedDay,
+}: { jewelsLastExaltedDay?: string } = {}) {
+  const league = "HC Runes of Aldur";
+  const firstDay = "2026-11-28";
+  const lastExaltedDay = "2026-12-01";
+  const lastDay = "2026-12-05";
+  const exaltedPerDivine = [78, 79, 80.5, 80, 81, 80, 79.5, 81];
+  const change = { firstDay, lastExaltedDay, exaltedPerDivine };
+
+  const stash: Record<string, StashTypeEconomy> = {
+    ...poe2TypesListingNothing(),
+    UniqueArmours: switchingType(change, [
+      {
+        id: 101,
+        name: "Only Helmet",
+        divinePrices: [5, 5.2, 4.9, 5.1, 5.4, 5.2, 5, 4.8],
+      },
+    ]),
+    UniqueWeapons: switchingType(change, [
+      {
+        id: 1,
+        name: "Steady Bow",
+        divinePrices: [2, 2.2, 2.1, 2.3, 2.2, 2.4, 2.3, 2.1],
+      },
+      {
+        id: 2,
+        name: "Cheap Bow",
+        divinePrices: [0.05, 0.055, 0.05, 0.046, 0.05, 0.053, 0.05, 0.047],
+      },
+      {
+        id: 3,
+        name: "Steady Mace",
+        divinePrices: [0.4, 0.38, 0.42, 0.45, 0.41, 0.39, 0.36, 0.4],
+      },
+      {
+        id: 4,
+        name: "Dear Staff",
+        divinePrices: [12, 13, 12.5, 11.5, 12, 13.5, 14, 13],
+      },
+    ]),
+    ...(jewelsLastExaltedDay !== undefined && {
+      UniqueJewels: switchingType(
+        { ...change, lastExaltedDay: jewelsLastExaltedDay },
+        [
+          {
+            id: 201,
+            name: "Steady Ruby",
+            divinePrices: [1.5, 1.4, 1.6, 1.5, 1.45, 1.6, 1.7, 1.6],
+          },
+          {
+            id: 202,
+            name: "Cheap Emerald",
+            divinePrices: [0.7, 0.75, 0.72, 0.68, 0.7, 0.74, 0.7, 0.66],
+          },
+          {
+            id: 203,
+            name: "Dear Sapphire",
+            divinePrices: [20, 21, 19, 20, 22, 23, 21, 20],
+          },
+        ],
+      ),
+    }),
+  };
+
+  const scenario: PoeNinjaScenario = {
+    poe2: {
+      indexState: {
+        economyLeagues: [indexStateLeague("poe2", league)],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        [league]: leagueEconomy("poe2", REALM_TYPES.poe2, {
+          firstDay,
+          days: 8,
+          dailyRatesByItem: {
+            exalted: {
+              byPair: { divine: exaltedPerDivine.map((rate) => 1 / rate) },
+            },
+          },
+        }),
+      },
+      stash: { [league]: stash },
+    },
+  };
+
+  return { league, lastExaltedDay, lastDay, stash, scenario };
+}
+
+export const servedLeagues = (
+  realm: Realm,
+  { current, ended = [] }: { current: string[]; ended?: string[] },
+): RealmScenario => {
+  const leagues = [...current, ...ended];
+  return {
+    indexState: {
+      economyLeagues: current.map((name) => indexStateLeague(realm, name)),
+      oldEconomyLeagues: ended.map((name) => indexStateLeague(realm, name)),
+      buildLeagues: [],
+    },
+    economies: Object.fromEntries(
+      leagues.map((name) => [
+        name,
+        leagueEconomy(realm, REALM_TYPES[realm], {
+          firstDay: "2026-11-28",
+          days: 8,
+        }),
+      ]),
+    ),
+    stash: Object.fromEntries(
+      leagues.map((name) => [
+        name,
+        leagueStashEconomy(realm, STASH_TYPES[realm]),
+      ]),
+    ),
+  };
+};

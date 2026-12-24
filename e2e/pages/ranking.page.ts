@@ -1,5 +1,4 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { Realm } from "@/lib/economy/types";
 
 import { OverviewPanel } from "./overview-panel.page";
 import { RankingLayout } from "./ranking-layout.page";
@@ -173,22 +172,6 @@ export class RankingPage {
     });
   }
 
-  /**
-   * Asserts the address is `realm`'s Exchange page, `/{realm}`, and its query carries no realm parameter; `after` names the
-   * step that led here, for the failure message. Reads the address once, so it follows a settle point on that step's change.
-   */
-  expectAddressOnExchangePage(realm: Realm, after: string): void {
-    const address = new URL(this.page.url());
-    expect(
-      address.pathname,
-      `the address stays on ${realm}'s Exchange page after ${after}`,
-    ).toBe(`/${realm}`);
-    expect(
-      address.searchParams.has("realm"),
-      `the address carries no realm parameter after ${after}`,
-    ).toBe(false);
-  }
-
   /** The radio of `option` in the segmented choice named `legend`: the navbar's for Realm, the controls' for any other, such as Base currency. */
   segment(legend: string, option: string): Locator {
     return (legend === "Realm" ? this.navbar : this.controls)
@@ -212,25 +195,6 @@ export class RankingPage {
   /** Flips "Show low volume" through its label, as a user does: the drawn track covers the switch's own input, so a click on the input never lands. */
   async toggleLowVolume(): Promise<void> {
     await this.lowVolumeSwitch.locator("xpath=ancestor::label[1]").click();
-  }
-
-  /**
-   * Ranks in Chaos up to League day `day` with low volume shown, from an address at the default of all three. Each change
-   * writes the address the next one builds on, so each waits for its own to land first.
-   */
-  async rankInChaosWithLowVolumeUpTo(day: number): Promise<void> {
-    await this.segment("Base currency", "Chaos").click();
-    await expect(this.page).toHaveURL(
-      (url) => url.searchParams.get("base") === "chaos",
-    );
-    await this.upToDay.fill(String(day));
-    await expect(this.page).toHaveURL(
-      (url) => url.searchParams.get("upTo") === String(day),
-    );
-    await this.toggleLowVolume();
-    await expect(this.page).toHaveURL(
-      (url) => url.searchParams.get("lowVolume") === "shown",
-    );
   }
 
   /** The tab currently ranking the tables. */

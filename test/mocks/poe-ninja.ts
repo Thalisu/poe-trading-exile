@@ -276,3 +276,16 @@ export function fakePoeNinjaFetch(args: {
 
   return { fetch, requests };
 }
+
+/** `cut` and every stash history request after it, so the run it cuts stores nothing from there on. */
+export function cutOff(cut: Interruption): Interruption {
+  let reached = false;
+  return {
+    ...cut,
+    matches: (url) => {
+      reached ||= cut.matches(url);
+      return reached && url.pathname.endsWith("/stash/current/item/history");
+    },
+    times: Number.POSITIVE_INFINITY,
+  };
+}

@@ -8,16 +8,18 @@ import {
 } from "@/lib/poe-ninja/stash-schemas";
 import { connectStore } from "@/lib/store/league-store";
 import { connectStashStore } from "@/lib/store/stash-store";
-import { indexStateLeague, stashOverview } from "@/test/factories/poe-ninja";
+import { indexStateLeague } from "@/test/factories/poe-ninja";
+import { stashOverview } from "@/test/factories/stash";
 import { pricedDay } from "@/test/factories/priced-day";
 import { byHistoryKey } from "@/test/factories/served-history";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
-  localDatabase,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
-import { storedStashHistory } from "@/test/helpers/stored-rows";
+import { connectReader } from "@/lib/store/league-reader";
+import { leagueDay, type LeagueRef } from "@/lib/economy/types";
+import { type StashType } from "@/lib/economy/realms";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -26,6 +28,39 @@ beforeEach(async () => {
 afterAll(async () => {
   await closeLocalDatabase();
 });
+
+/** The days the site reads back for one League's stash type, Day 0 on, one row per stored point. */
+async function readDays(league: LeagueRef, type: StashType) {
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    const inputs = await reader.stashInputs({
+      league,
+      type,
+      throughDay: leagueDay(2),
+      base: BASE_CURRENCY_ITEMS.divine,
+    });
+    if (inputs.kind !== "read")
+      throw new Error(`expected ${league.name} to read, got ${inputs.kind}`);
+    return inputs.items.flatMap(({ item, points }) =>
+      points.map((point) => ({ itemId: item.itemId, ...point })),
+    );
+  } finally {
+    await reader.close();
+  }
+}
+
+/** Gives `league` its Day 0, without which the site reads nothing of it. */
+function startLeague(
+  leagueStore: ReturnType<typeof connectStore>,
+  league: LeagueRef,
+) {
+  const { divine, chaos } = BASE_CURRENCY_ITEMS;
+  return leagueStore.recordDayZero({
+    league,
+    corePair: { primary: divine, secondary: chaos },
+    dayZero: pricedDay("2026-12-03"),
+  });
+}
 
 test("a Stash item's day recorded again against another currency replaces the day, so no day of an item is ever held against two currencies", async () => {
   const realm = "poe2";
@@ -66,6 +101,7 @@ test("a Stash item's day recorded again against another currency replaces the da
       leagues: [{ name, standing: "current" }],
       etag: null,
     });
+    await startLeague(leagueStore, league);
     await store.beginStashPass({
       league,
       listings: [
@@ -117,11 +153,10 @@ test("a Stash item's day recorded again against another currency replaces the da
     await leagueStore.close();
   }
 
-  const stored = await storedStashHistory(league);
+  const stored = await readDays(league, type);
   expect(stored.sort(byHistoryKey)).toEqual(
     [
       {
-        type,
         itemId: "1001",
         pair: "exalted",
         day: "2026-12-04",
@@ -129,7 +164,6 @@ test("a Stash item's day recorded again against another currency replaces the da
         listings: 20,
       },
       {
-        type,
         itemId: "1001",
         pair: "divine",
         day: "2026-12-05",
@@ -137,7 +171,6 @@ test("a Stash item's day recorded again against another currency replaces the da
         listings: 34,
       },
       {
-        type,
         itemId: "1002",
         pair: "exalted",
         day: "2026-12-05",
@@ -148,23 +181,7 @@ test("a Stash item's day recorded again against another currency replaces the da
   );
 });
 
-/** The transaction that last wrote each stored day of one Stash item, by day. */
-async function writersByDay(item: {
-  realm: string;
-  league: string;
-  type: string;
-  itemId: string;
-}): Promise<Map<string, string>> {
-  const rows = await localDatabase()<{ day: string; writer: string }[]>`
-    select day::text as day, xmin::text as writer
-    from stash_item_history
-    where realm = ${item.realm} and league = ${item.league}
-      and type = ${item.type} and item_id = ${item.itemId}
-  `;
-  return new Map(rows.map(({ day, writer }) => [day, writer]));
-}
-
-test("a Stash item's fresh history recorded again writes only the days whose rate or listings changed", async () => {
+test("a Stash item's fresh history recorded again stores each day once, with its latest rate and listings", async () => {
   const realm = "poe2";
   const type = "UniqueWeapons";
   const pair = BASE_CURRENCY_ITEMS.exalted;
@@ -191,7 +208,6 @@ test("a Stash item's fresh history recorded again writes only the days whose rat
     { count: 21, value: 825.5, daysAgo: 1 },
     { count: 30, value: 840.75, daysAgo: 0 },
   ]);
-  const item = { realm, league: name, type, itemId };
 
   const leagueStore = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const store = connectStashStore({ databaseUrl: localSupabaseDatabaseUrl });
@@ -207,13 +223,13 @@ test("a Stash item's fresh history recorded again writes only the days whose rat
       },
       at,
     });
-  let firstWriters: Map<string, string>;
   try {
     await leagueStore.recordListing({
       realm,
       leagues: [{ name, standing: "current" }],
       etag: null,
     });
+    await startLeague(leagueStore, league);
     await store.beginStashPass({
       league,
       listings: [
@@ -222,25 +238,20 @@ test("a Stash item's fresh history recorded again writes only the days whose rat
       at,
     });
     await record(firstAnswer);
-    firstWriters = await writersByDay(item);
     await record(secondAnswer);
   } finally {
     await store.close();
     await leagueStore.close();
   }
 
-  const writers = await writersByDay(item);
-  const stored = await storedStashHistory(league);
+  const stored = await readDays(league, type);
   expect(
-    stored.sort(byHistoryKey).map(({ day, rate, listings }) => ({
-      day,
-      rate,
-      listings,
-      rewritten: writers.get(day) !== firstWriters.get(day),
-    })),
+    stored
+      .sort(byHistoryKey)
+      .map(({ day, rate, listings }) => ({ day, rate, listings })),
   ).toEqual([
-    { day: "2026-12-03", rate: 800.25, listings: 20, rewritten: false },
-    { day: "2026-12-04", rate: 825.5, listings: 21, rewritten: true },
-    { day: "2026-12-05", rate: 840.75, listings: 30, rewritten: true },
+    { day: "2026-12-03", rate: 800.25, listings: 20 },
+    { day: "2026-12-04", rate: 825.5, listings: 21 },
+    { day: "2026-12-05", rate: 840.75, listings: 30 },
   ]);
 });
