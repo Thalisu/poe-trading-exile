@@ -30,7 +30,7 @@ import {
   emptyLeagueTables,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
-import { storedStashHistory } from "@/test/helpers/stored-rows";
+import { storedStashHistory } from "@/test/helpers/stash-history";
 import {
   runExchangeSync,
   runStashSync,

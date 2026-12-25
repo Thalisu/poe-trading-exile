@@ -1,9 +1,7 @@
 import type { TypeEconomy } from "@/test/factories/poe-ninja";
 import type { StashTypeEconomy } from "@/test/factories/stash";
-import type {
-  StoredHistoryRow,
-  StoredStashHistoryRow,
-} from "@/test/helpers/stored-rows";
+import type { StoredHistoryRow } from "@/test/helpers/stored-rows";
+import type { StoredStashHistoryRow } from "@/test/helpers/stash-history";
 
 /**
  * The history rows a sync of `economies` should store for `types`: one per item, pair and day poe.ninja serves,

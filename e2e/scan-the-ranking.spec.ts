@@ -9,6 +9,7 @@ import {
 import { expect, test } from "./fixtures/league-store";
 import { servePoeCdnArtwork } from "./fixtures/poe-cdn-artwork";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
+import { Navbar } from "./pages/navbar.page";
 
 test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previous leagues up to day 3 without low volume, ranked by the current league in Risers beside Fallers, nothing selected", async ({
   page,
@@ -41,6 +42,7 @@ test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previ
     }),
   ] as const;
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await withSoleLeagues(
     seeds,
@@ -48,7 +50,7 @@ test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previ
     async ([current, previous, older]) => {
       await ranking.goto();
 
-      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(navbar.realm("PoE 1")).toBeChecked();
       await expect(ranking.segment("Base currency", "Divine")).toBeChecked();
       await expect(ranking.typeSelect).toHaveValue("Currency");
       await expect(ranking.upToDay).toHaveValue("3");

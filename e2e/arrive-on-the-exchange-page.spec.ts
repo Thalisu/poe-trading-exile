@@ -67,6 +67,7 @@ test("opening the site root lands on PoE 1's Exchange page with no query, at its
   withSoleLeagues,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await withSoleLeagues(
     poe1CurrentAndPrevious(),
@@ -78,7 +79,7 @@ test("opening the site root lands on PoE 1's Exchange page with no query, at its
         (url) => url.pathname === "/poe1" && url.search === "",
       );
       await ranking.untilInteractive();
-      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(navbar.realm("PoE 1")).toBeChecked();
       await expect(ranking.typeSelect).toHaveValue("Currency");
       await ranking.expectSelection(poe1Defaults(current, previous));
     },
@@ -91,6 +92,7 @@ test("an old link to the site root carrying the PoE 2 realm, a League, its Rank 
   withSoleLeagues,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await withSoleLeagues(
     poe1CurrentAndPrevious(),
@@ -111,7 +113,7 @@ test("an old link to the site root carrying the PoE 2 realm, a League, its Rank 
         (url) => url.pathname === "/poe1" && url.search === "",
       );
       await ranking.untilInteractive();
-      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(navbar.realm("PoE 1")).toBeChecked();
       await expect(ranking.typeSelect).toHaveValue("Currency");
       await ranking.expectSelection(poe1Defaults(current, previous));
     },
@@ -124,6 +126,7 @@ test("a PoE 1 address carrying the PoE 2 realm in its query shows PoE 1's Exchan
   withSoleLeagues,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await withSoleLeagues(
     poe1CurrentAndPrevious(),
@@ -135,7 +138,7 @@ test("a PoE 1 address carrying the PoE 2 realm in its query shows PoE 1's Exchan
       await page.goto("/poe1?realm=poe2");
 
       await ranking.untilInteractive();
-      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(navbar.realm("PoE 1")).toBeChecked();
       await expect(
         ranking.typeSelect.getByRole("option", {
           name: "Divination Card",
@@ -198,6 +201,7 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
     }),
   );
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await ranking.goto({
     leagues: [current.name, previous.name],
@@ -258,7 +262,7 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
   );
   expectAddressOnExchangePage(page, "poe1", "opening item-2's row");
 
-  await ranking.segment("Realm", "PoE 2").click();
+  await navbar.realm("PoE 2").click();
   await expect(page).toHaveURL((url) => url.pathname === "/poe2");
   expectAddressOnExchangePage(page, "poe2", "switching the Realm to PoE 2");
 
@@ -315,7 +319,7 @@ test("each Realm's Exchange page names the site once, in the navbar", async ({
   page,
 }) => {
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
 
   for (const realm of ["poe1", "poe2"] as const) {
     const address = realmPagePath({ realm, page: "exchange" });
@@ -338,7 +342,7 @@ test("each Realm's ranking controls offer Base currency, Type, Leagues, Window a
   page,
 }) => {
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
 
   for (const realm of ["poe1", "poe2"] as const) {
     const address = realmPagePath({ realm, page: "exchange" });

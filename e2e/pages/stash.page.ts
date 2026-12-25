@@ -1,10 +1,10 @@
 import { expect, type Locator } from "@playwright/test";
 
-import type {
-  ExpectedSharedSelection,
-  PinnedLeagues,
-  RankingPage,
-} from "./ranking.page";
+import type { PinnedLeagues, RankingPage } from "./ranking.page";
+import {
+  type ExpectedSharedSelection,
+  expectSharedSelection,
+} from "./shared-selection";
 
 /** Every choice of the Stash page's controls and the ranking they draw, as `StashPage.expectSelection` reads them back. */
 export type ExpectedStashSelection = ExpectedSharedSelection & {
@@ -72,7 +72,7 @@ export class StashPage {
 
   /**
    * Asserts the controls hold `expected`'s Type and Show few listings, then the rest of the selection and the tables as
-   * `RankingPage.expectSharedSelection` does, and that the rows expected with `fewListings` are tagged "few listings" and no
+   * `expectSharedSelection` does, and that the rows expected with `fewListings` are tagged "few listings" and no
    * other expected row is.
    */
   async expectSelection(expected: ExpectedStashSelection): Promise<void> {
@@ -82,7 +82,7 @@ export class StashPage {
     await expect(this.fewListingsSwitch).toBeChecked({
       checked: expected.fewListingsShown,
     });
-    await this.ranking.expectSharedSelection(expected);
+    await expectSharedSelection(this.ranking, expected);
     for (const [title, rows] of [
       ["Risers", expected.risers],
       ["Fallers", expected.fallers],

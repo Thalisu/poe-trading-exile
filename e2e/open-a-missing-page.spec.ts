@@ -10,7 +10,7 @@ test("PoE 2's Cards address says PoE 2 has no divination cards, under the navbar
   page,
 }) => {
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const notFound = new NotFoundPage(page);
   const cards = new CardsPage(page);
 
@@ -82,7 +82,7 @@ test("any other unknown address, under an unknown Realm or under either known on
   );
   const notFound = new NotFoundPage(page);
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
 
   for (const address of [
     "/poe3",

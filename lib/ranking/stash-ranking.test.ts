@@ -7,6 +7,7 @@ import {
   type StashItemId,
 } from "@/lib/economy/types";
 import { readStash } from "@/lib/ranking/stash-ranking";
+import { connectStashStore } from "@/lib/store/stash-store";
 import {
   indexStateLeague,
   leagueEconomy,
@@ -25,9 +26,9 @@ import {
 import {
   closeLocalDatabase,
   emptyLeagueTables,
+  localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { rankedStash } from "@/test/helpers/ranked-stash";
-import { storedStashHistory } from "@/test/helpers/stored-rows";
 import { withSyncedLeagues } from "@/test/helpers/synced-leagues";
 
 beforeEach(async () => {
@@ -667,8 +668,20 @@ test("answers that none are synced, naming the type and the Rank by League, when
           states.map(({ league, start }) => [league.name, start.kind]),
         ),
       ).toEqual({ Dawn: "awaiting-day-zero", Dusk: "known" });
-      const dawnHistory = await storedStashHistory({ realm, name: dawn });
-      expect(dawnHistory.filter((row) => row.type === type)).not.toEqual([]);
+      // A complete Stash pass has settled every listed item, which is how Dawn holds synced items the site cannot read.
+      const stashStore = connectStashStore({
+        databaseUrl: localSupabaseDatabaseUrl,
+      });
+      try {
+        const passes = await stashStore.stashStates({ realms: [realm] });
+        expect(
+          Object.fromEntries(
+            passes.map(({ league, pass }) => [league.name, pass.kind]),
+          ),
+        ).toEqual({ Dawn: "complete", Dusk: "complete" });
+      } finally {
+        await stashStore.close();
+      }
 
       const answerRankedBy = (rankBy: typeof dawn) =>
         readStash({

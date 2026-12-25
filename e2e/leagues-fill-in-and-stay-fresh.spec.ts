@@ -27,7 +27,7 @@ test("a first open with no League synced for the Realm says the first sync start
   withEmptyRealm,
 }) => {
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const cards = new CardsPage(page);
 
   // The ranking flows seed poe1 too, so it is emptied only once their seeds are gone, and stays closed to new seeds while the page renders.
@@ -65,7 +65,7 @@ test("a first open with no League synced for the Realm says the first sync start
     await navbar.expectCurrentPage("Exchange");
 
     // Other flows seed PoE 2 meanwhile, so only its address and the navbar are this flow's to read.
-    await ranking.segment("Realm", "PoE 2").click();
+    await navbar.realm("PoE 2").click();
     await expect(
       page,
       "the Realm switch opens PoE 2 from the empty Exchange page",
@@ -333,6 +333,7 @@ test('a PoE 2 League poe.ninja no longer lists stays in the Leagues picker under
   withSoleLeagues,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
   const anHour = 60 * 60 * 1000;
   const [stillListedDay, droppedDay] = dayZeros(2);
   const listing = [
@@ -362,7 +363,7 @@ test('a PoE 2 League poe.ninja no longer lists stays in the Leagues picker under
     await recordRealmListing({ realm: "poe2", current: [stillListed.name] });
 
     await ranking.goto();
-    await ranking.segment("Realm", "PoE 2").click();
+    await navbar.realm("PoE 2").click();
     await expect(ranking.rankByTab(stillListed.name)).toHaveAttribute(
       "aria-selected",
       "true",

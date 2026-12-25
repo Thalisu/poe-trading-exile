@@ -41,7 +41,7 @@ import {
   emptyLeagueTables,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
-import { storedStashHistory } from "@/test/helpers/stored-rows";
+import { storedStashHistory } from "@/test/helpers/stash-history";
 import { pollSyncStatus } from "@/test/helpers/poll-sync-status";
 
 beforeEach(async () => {

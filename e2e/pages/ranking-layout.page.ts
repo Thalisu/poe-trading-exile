@@ -1,5 +1,6 @@
 import { expect, type Locator } from "@playwright/test";
 
+import type { Navbar } from "./navbar.page";
 import type { RankingPage } from "./ranking.page";
 
 /** A horizontal stretch of the screen, in pixels. */
@@ -10,8 +11,9 @@ export class RankingLayout {
   constructor(
     private readonly ranking: Pick<
       RankingPage,
-      "controls" | "navbar" | "table" | "tablesColumn"
+      "controls" | "table" | "tablesColumn"
     >,
+    private readonly navbar: Pick<Navbar, "bar">,
   ) {}
 
   /** Where the column holding the Risers and Fallers tables spans across the screen. Reads the box once, so it needs a settle point first. */
@@ -171,7 +173,7 @@ export class RankingLayout {
    */
   async expectUnderNavbar(element: Locator, name: string): Promise<void> {
     const [navbar, under] = await Promise.all([
-      this.ranking.navbar.boundingBox(),
+      this.navbar.bar.boundingBox(),
       element.boundingBox(),
     ]);
     if (navbar === null || under === null)

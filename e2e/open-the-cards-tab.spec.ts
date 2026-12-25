@@ -128,7 +128,7 @@ test("pressing Cards on PoE 1's Exchange page in Chaos opens the Cards page unde
   page,
 }) => {
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const cards = new CardsPage(page);
   const exchangeInChaos = `${realmPagePath({ realm: "poe1", page: "exchange" })}?base=chaos`;
   const cardsInChaos = `${realmPagePath({ realm: "poe1", page: "cards" })}?base=chaos`;

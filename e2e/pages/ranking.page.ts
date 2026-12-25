@@ -1,7 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+import { Navbar } from "./navbar.page";
 import { OverviewPanel } from "./overview-panel.page";
 import { RankingLayout } from "./ranking-layout.page";
+import {
+  type ExpectedSharedSelection,
+  expectSharedSelection,
+} from "./shared-selection";
 import { escapeRegExp } from "./text";
 
 export type RankingTableTitle = "Risers" | "Fallers";
@@ -22,20 +27,6 @@ export type PinnedLeagues = {
   readonly rankBy: string;
 };
 
-/** The choices the Exchange and the Stash controls share and the ranking they draw, as `expectSharedSelection` reads them back. */
-export type ExpectedSharedSelection = {
-  readonly base: string;
-  readonly upToDay: number;
-  readonly rankBy: string;
-  /** Every League checked in the Leagues picker, and no other. */
-  readonly leagues: readonly string[];
-  /** Only the rows whose name holds this text are read, so items the seed does not own stay out of the lists. */
-  readonly itemsMatching: string;
-  /** The full lists of rows matching `itemsMatching`, in rank order. */
-  readonly risers: readonly ExpectedRow[];
-  readonly fallers: readonly ExpectedRow[];
-};
-
 /** Every choice of the Exchange page's ranking controls and the ranking they draw, as `expectSelection` reads them back. */
 export type ExpectedSelection = ExpectedSharedSelection & {
   readonly lowVolumeShown: boolean;
@@ -48,10 +39,6 @@ export class RankingPage {
   /** The placeholder shown under the page's title until the ranking has been read; it has no role, so it is reached by its label. */
   readonly skeleton: Locator;
   readonly controls: Locator;
-  /** The navbar across the top of every page, the banner landmark holding the pages and the Realm switch. */
-  readonly navbar: Locator;
-  /** Everything under the navbar, the element around the `main` landmark that carries the busy state of a Realm switch; it has no role, so it is reached by that state. */
-  readonly underNavbar: Locator;
   readonly typeSelect: Locator;
   /** The button showing the selected Leagues, which opens the Leagues picker. */
   readonly leaguesButton: Locator;
@@ -75,7 +62,7 @@ export class RankingPage {
 
   constructor(private readonly page: Page) {
     this.overviewPanel = new OverviewPanel(page);
-    this.layout = new RankingLayout(this);
+    this.layout = new RankingLayout(this, new Navbar(page));
     this.noLeagueSynced = page
       .getByText(
         "No leagues synced yet. The first sync starts within 8 hours.",
@@ -93,10 +80,6 @@ export class RankingPage {
     this.skeleton = page
       .getByLabel("Loading the ranking", { exact: true })
       .filter({ visible: true });
-    this.navbar = page.getByRole("banner");
-    this.underNavbar = page
-      .locator("[aria-busy]")
-      .filter({ has: page.getByRole("main") });
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
     this.leaguesButton = this.controls.getByRole("button", {
@@ -172,9 +155,9 @@ export class RankingPage {
     });
   }
 
-  /** The radio of `option` in the segmented choice named `legend`: the navbar's for Realm, the controls' for any other, such as Base currency. */
+  /** The radio of `option` in the controls' segmented choice named `legend`, such as Base currency. */
   segment(legend: string, option: string): Locator {
-    return (legend === "Realm" ? this.navbar : this.controls)
+    return this.controls
       .getByRole("group", { name: legend, exact: true })
       .getByRole("radio", { name: option, exact: true });
   }
@@ -316,49 +299,7 @@ export class RankingPage {
     await expect(this.lowVolumeSwitch).toBeChecked({
       checked: expected.lowVolumeShown,
     });
-    await this.expectSharedSelection(expected);
-  }
-
-  /** `expectSelection` without Show low volume, which only the Exchange page has, so it holds on the Stash page too. */
-  async expectSharedSelection(
-    expected: ExpectedSharedSelection,
-  ): Promise<void> {
-    await expect(this.segment("Base currency", expected.base)).toBeChecked();
-    await expect(this.upToDay).toHaveValue(String(expected.upToDay));
-    await expect(this.activeRankByTab()).toHaveAccessibleName(expected.rankBy);
-    const leagues = await this.openLeagues();
-    for (const league of expected.leagues) {
-      await expect(
-        leagues.getByRole("checkbox", { name: league, exact: true }),
-      ).toBeChecked();
-    }
-    await expect(leagues.getByRole("checkbox", { checked: true })).toHaveCount(
-      expected.leagues.length,
-    );
-    await this.page.keyboard.press("Escape");
-    for (const [title, rows] of [
-      ["Risers", expected.risers],
-      ["Fallers", expected.fallers],
-    ] as const) {
-      await expect(
-        this.rowHeaders(title).filter({ hasText: expected.itemsMatching }),
-      ).toHaveText(rows.map(({ item }) => new RegExp(escapeRegExp(item))));
-    }
-    await expect(
-      this.columnHeader("Risers", `Day 0–${expected.upToDay}`),
-    ).toBeVisible();
-    for (const [title, rows] of [
-      ["Risers", expected.risers],
-      ["Fallers", expected.fallers],
-    ] as const) {
-      for (const { item, change, lowVolume } of rows) {
-        await expect(await this.cell(title, item, "Change")).toHaveText(change);
-        if (lowVolume === true)
-          await expect(
-            this.row(title, item).getByText("low volume", { exact: true }),
-          ).toBeVisible();
-      }
-    }
+    await expectSharedSelection(this, expected);
   }
 
   table(title: RankingTableTitle): Locator {

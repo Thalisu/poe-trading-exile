@@ -1,6 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
-
-import type { RankingPage } from "./ranking.page";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** A page of the site by the label its navbar link shows. */
 export type PageLabel = "Exchange" | "Stash" | "Cards";
@@ -15,6 +13,10 @@ export type NavbarPlacement = Readonly<
 
 /** The navbar across the top of every page: the wordmark, the Realm's pages and the Realm switch, reached by role only. */
 export class Navbar {
+  /** The banner landmark holding the pages and the Realm switch. */
+  readonly bar: Locator;
+  /** Everything under the navbar, the element around the `main` landmark that carries the busy state of a Realm switch; it has no role, so it is reached by that state. */
+  readonly underNavbar: Locator;
   /** The "Trading Exile" link to the Realm's Exchange page. */
   readonly wordmark: Locator;
   /** The navigation landmark holding one link per page of the Realm. */
@@ -24,22 +26,29 @@ export class Navbar {
   /** The "PoE 1" / "PoE 2" segmented choice. */
   readonly realmSwitch: Locator;
 
-  constructor(
-    private readonly ranking: Pick<RankingPage, "navbar" | "segment">,
-  ) {
-    this.wordmark = ranking.navbar.getByRole("link", {
+  constructor(page: Page) {
+    this.bar = page.getByRole("banner");
+    this.underNavbar = page
+      .locator("[aria-busy]")
+      .filter({ has: page.getByRole("main") });
+    this.wordmark = this.bar.getByRole("link", {
       name: "Trading Exile",
       exact: true,
     });
-    this.pages = ranking.navbar.getByRole("navigation", {
+    this.pages = this.bar.getByRole("navigation", {
       name: "Pages",
       exact: true,
     });
     this.pageLinks = this.pages.getByRole("link");
-    this.realmSwitch = ranking.navbar.getByRole("group", {
+    this.realmSwitch = this.bar.getByRole("group", {
       name: "Realm",
       exact: true,
     });
+  }
+
+  /** The radio of `realm` in the Realm switch. */
+  realm(realm: "PoE 1" | "PoE 2"): Locator {
+    return this.realmSwitch.getByRole("radio", { name: realm, exact: true });
   }
 
   /** The link to `page` among the Realm's pages. */
@@ -51,7 +60,7 @@ export class Navbar {
   async expectRealmSelected(selected: "PoE 1" | "PoE 2"): Promise<void> {
     for (const realm of ["PoE 1", "PoE 2"] as const) {
       await expect(
-        this.ranking.segment("Realm", realm),
+        this.realm(realm),
         `the Realm switch shows ${realm} ${realm === selected ? "selected" : "not selected"}`,
       ).toBeChecked({ checked: realm === selected });
     }
@@ -60,7 +69,7 @@ export class Navbar {
   /** Asserts `current` is the one link announced as the current page and the one page link underlined; retries until both hold. */
   async expectCurrentPage(current: PageLabel): Promise<void> {
     await expect(
-      this.ranking.navbar.locator('[aria-current="page"]'),
+      this.bar.locator('[aria-current="page"]'),
       `${current} is the one link announced as the current page`,
     ).toHaveText([current]);
     await expect
@@ -73,7 +82,7 @@ export class Navbar {
   /** Asserts no link is announced as the current page and no page link is underlined. Holds on a navbar not yet drawn, so it needs a settle point first. */
   async expectNoCurrentPage(): Promise<void> {
     await expect(
-      this.ranking.navbar.locator('[aria-current="page"]'),
+      this.bar.locator('[aria-current="page"]'),
       "no link is announced as the current page",
     ).toHaveCount(0);
     await expect
@@ -106,7 +115,7 @@ export class Navbar {
    */
   async placement(): Promise<NavbarPlacement> {
     const [bar, wordmark, pages, realmSwitch] = await Promise.all([
-      this.ranking.navbar.boundingBox(),
+      this.bar.boundingBox(),
       this.wordmark.boundingBox(),
       this.pages.boundingBox(),
       this.realmSwitch.boundingBox(),

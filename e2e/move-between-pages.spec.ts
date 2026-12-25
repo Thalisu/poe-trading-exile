@@ -1,5 +1,8 @@
-import { navbarLinks, realmPagePath } from "@/lib/site/realm-pages";
-import { withLeagueReadsHeld } from "./backend/leagues";
+import {
+  withLeagueReadsHeld,
+  settleStashItems,
+  startStashPass,
+} from "./backend/leagues";
 import { dayZeros } from "./data/day-zero";
 import {
   chaosAtAHundredthOver,
@@ -14,6 +17,7 @@ import { Navbar } from "./pages/navbar.page";
 import { holdPageRequest } from "./pages/page-requests";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 import { rankInChaosWithLowVolumeUpTo } from "./pages/ranking.flows";
+import { StashPage } from "./pages/stash.page";
 
 test("pressing Cards and then Exchange from the Exchange page left at a full selection in Chaos opens each marked and in Chaos, the Exchange page at its defaults, and going back returns the selection it had; pressing Exchange there reopens it at its defaults in Chaos, one Back away from that selection", async ({
   page,
@@ -29,7 +33,7 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
   const item3 = daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.2], 5);
   const chaosAtAHundredth = chaosAtAHundredthOver(8);
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const cards = new CardsPage(page);
 
   // Held alone, since the defaults read every PoE 1 League and another flow's could take them over. Both are current, so the
@@ -191,214 +195,13 @@ test("pressing Cards and then Exchange from the Exchange page left at a full sel
   );
 });
 
-test('pressing "PoE 2" on PoE 1\'s Cards page in Chaos, its address still holding a type, an "Up to day" and low volume shown, selects it at once and shows the page as busy, then opens PoE 2\'s Exchange page, marked and with no Cards in the navbar, at its defaults in Chaos', async ({
-  page,
-  withSoleLeagues,
-}) => {
-  const [currentDay, previousDay] = dayZeros(2);
-  const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
-  const cards = new CardsPage(page);
-
-  // Every setting left in the Cards address would show if it crossed over: the current League runs to League day 7 and its
-  // items move again on day 7, item-2 trades under the volume floor, and item-3 is the one item of the type left behind.
-  // Chaos stays at a hundredth of a Divine, so the Chaos Base currency ranks them.
-  const poe2 = [
-    leagueWithItems({
-      realm: "poe2",
-      standing: "current",
-      listed: 4,
-      synced: 4,
-      start: known(currentDay),
-      types: ["Currency", "Currency", "Currency", "Runes"],
-      histories: [
-        daily([1, 1, 1, 2, 2, 2, 2, 3]),
-        daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.25]),
-        daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 1.2], 5),
-        daily([1, 1, 1, 1.5, 1.5, 1.5, 1.5, 2.5]),
-      ],
-      secondaryHistory: daily([0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01]),
-    }),
-    leagueWithItems({
-      realm: "poe2",
-      standing: "ended",
-      listed: 2,
-      synced: 2,
-      start: known(previousDay),
-      histories: oneRiserOneFaller,
-      secondaryHistory: daily([0.01, 0.01, 0.01, 0.01]),
-    }),
-  ] as const;
-
-  await withSoleLeagues(
-    poe2,
-    "PoE 2 default",
-    async ([poe2Current, poe2Previous]) => {
-      const cardsAddress = `${realmPagePath({ realm: "poe1", page: "cards" })}?base=chaos&type=Runes&upTo=7&lowVolume=shown`;
-      await page.goto(cardsAddress);
-      await expect(cards.heading).toBeVisible();
-      await ranking.untilInteractive();
-      await expect(page).toHaveTitle("Cards · PoE 1 · Trading Exile");
-      await expect(
-        page,
-        "the Cards address still holds the settings the switch has to leave behind",
-      ).toHaveURL((url) => `${url.pathname}${url.search}` === cardsAddress);
-
-      const poe2Page = await holdPageRequest(page, "/poe2");
-
-      await ranking.segment("Realm", "PoE 2").click();
-
-      await poe2Page.untilAsked();
-      await navbar.expectRealmSelected("PoE 2");
-      await expect(
-        ranking.underNavbar,
-        "the Cards page is announced as busy while PoE 2's page is on its way",
-      ).toHaveAttribute("aria-busy", "true");
-      await expect(
-        ranking.underNavbar,
-        "the Cards page is dimmed while PoE 2's page is on its way",
-      ).not.toHaveCSS("opacity", "1");
-      await expect(
-        cards.heading,
-        "the Cards page stays on screen while PoE 2's page is on its way",
-      ).toBeVisible();
-
-      poe2Page.release();
-
-      await expect(page).toHaveURL((url) => url.pathname === "/poe2");
-      await expect(
-        ranking.heading,
-        "PoE 2's Exchange page opens, not a missing page",
-      ).toBeVisible();
-      await expect(
-        ranking.underNavbar,
-        "the page is no longer announced as busy once PoE 2's has arrived",
-      ).toHaveAttribute("aria-busy", "false");
-      await expect(
-        ranking.underNavbar,
-        "the page is no longer dimmed once PoE 2's has arrived",
-      ).toHaveCSS("opacity", "1");
-      await navbar.expectRealmSelected("PoE 2");
-      await navbar.expectCurrentPage("Exchange");
-      await expect(
-        navbar.pageLink("Cards"),
-        "PoE 2 has no Cards page, so its navbar offers none",
-      ).toHaveCount(0);
-      await expect(page, "the Realm switch retitles the document").toHaveTitle(
-        "Exchange · PoE 2 · Trading Exile",
-      );
-
-      // PoE 2's defaults in Chaos: its first type, the current League ranked over the previous one, up to League day 3, low
-      // volume hidden.
-      await expect(ranking.typeSelect).toHaveValue("Currency");
-      await ranking.expectSelection({
-        base: "Chaos",
-        upToDay: 3,
-        lowVolumeShown: false,
-        rankBy: poe2Current.name,
-        leagues: [poe2Current.name, poe2Previous.name],
-        itemsMatching: "item-",
-        risers: [{ item: "item-0", change: "+100%" }],
-        fallers: [{ item: "item-1", change: "-50%" }],
-      });
-      await expect(
-        page.getByRole("complementary"),
-        "no overview open on the page the switch opened",
-      ).toHaveCount(0);
-      await expect(
-        ranking.selectedRows,
-        "no row selected on the page the switch opened",
-      ).toHaveCount(0);
-      const opened = new URL(page.url());
-      expect(
-        { path: opened.pathname, query: [...opened.searchParams] },
-        "the switch's address is PoE 2's Exchange page with the Base currency and nothing else of the Cards address",
-      ).toEqual({ path: "/poe2", query: [["base", "chaos"]] });
-    },
-  );
-});
-
-const everyPage = [
-  {
-    address: "/poe1",
-    realm: "PoE 1",
-    realmPages: ["Exchange", "Stash", "Cards"],
-    exchangeAddress: "/poe1",
-    currentPage: "Exchange",
-  },
-  {
-    address: "/poe2",
-    realm: "PoE 2",
-    realmPages: ["Exchange", "Stash"],
-    exchangeAddress: "/poe2",
-    currentPage: "Exchange",
-  },
-  {
-    address: "/poe1/cards",
-    realm: "PoE 1",
-    realmPages: ["Exchange", "Stash", "Cards"],
-    exchangeAddress: "/poe1",
-    currentPage: "Cards",
-  },
-] as const;
-
-test("every page shows the navbar: the wordmark opening the Realm's Exchange page on the left, the Realm's pages in the centre and the Realm switch on the right with the current Realm selected", async ({
-  page,
-}) => {
-  const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
-
-  for (const { address, realm, realmPages, exchangeAddress } of everyPage) {
-    await test.step(`the navbar on ${address}`, async () => {
-      await page.goto(address);
-
-      await expect(
-        navbar.pageLinks,
-        `the navbar on ${address} lists ${realm}'s pages`,
-      ).toHaveText(realmPages);
-      await navbar.expectRealmSelected(realm);
-      await navbar.expectLeftToRight();
-
-      await navbar.wordmark.click();
-      // The wordmark's address carries the Base currency and `address` has no query, so `base` proves the press navigated
-      // even from the Exchange page itself.
-      await expect(
-        page,
-        `the wordmark on ${address} opens ${exchangeAddress}`,
-      ).toHaveURL(
-        (url) =>
-          url.pathname === exchangeAddress && url.searchParams.has("base"),
-      );
-      await expect(
-        ranking.heading,
-        `the wordmark on ${address} opens the Exchange page`,
-      ).toBeVisible();
-      await navbar.expectRealmSelected(realm);
-    });
-  }
-});
-
-test("the page being read is the one navbar link underlined and announced as the current page", async ({
-  page,
-}) => {
-  const navbar = new Navbar(new RankingPage(page));
-
-  for (const { address, currentPage } of everyPage) {
-    await test.step(`the current page on ${address}`, async () => {
-      await page.goto(address);
-
-      await navbar.expectCurrentPage(currentPage);
-    });
-  }
-});
-
 test("pressing Exchange on the Cards page shows the Exchange page's skeleton while its ranking is on its way, with the navbar in place and working, then the ranking", async ({
   page,
   withSoleLeagues,
 }) => {
   const [dayZero] = dayZeros(1);
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const cards = new CardsPage(page);
 
   // Held alone, since the navbar link names no League and another flow's could take over the default selection.
@@ -471,7 +274,7 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
       await expect(page, "pressing Stash retitles the document").toHaveTitle(
         "Stash · PoE 1 · Trading Exile",
       );
-      await ranking.segment("Realm", "PoE 2").click();
+      await navbar.realm("PoE 2").click();
       await expect(
         page,
         "the Realm switch on the Stash page retitles the document",
@@ -496,7 +299,7 @@ test("pressing Cards twice, or Exchange while Cards is on its way, ends on the l
     }),
   );
   const ranking = new RankingPage(page);
-  const navbar = new Navbar(ranking);
+  const navbar = new Navbar(page);
   const cards = new CardsPage(page);
 
   await test.step("Cards pressed twice", async () => {
@@ -568,4 +371,106 @@ test("pressing Cards twice, or Exchange while Cards is on its way, ends on the l
     await expect(cards.heading).toBeHidden();
     await navbar.expectCurrentPage("Exchange");
   });
+});
+
+test('pressing Stash on PoE 1\'s Exchange page left in Chaos at another "Up to day", another "Rank by", low volume shown and an overview open opens the Stash page, marked and still in Chaos, with everything else at its defaults', async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const [currentDay, endedDay] = dayZeros(2);
+  // Chaos doubles against the Divine on day 3, so every Change in Chaos differs from the same Change in Divine.
+  const chaosDoublingOnDayThree = daily([
+    0.01, 0.01, 0.01, 0.02, 0.02, 0.02, 0.02, 0.02,
+  ]);
+  const exchange = {
+    realm: "poe1",
+    listed: 2,
+    synced: 2,
+    histories: [
+      daily([1, 1, 1, 2, 2, 2, 2, 6]),
+      daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.25]),
+    ],
+    secondaryHistory: chaosDoublingOnDayThree,
+  } as const;
+  // Every selection left behind would rank these otherwise: up to day 7 the two risers swap places, the ended League holds
+  // them the other way round, and stash-3, under the listing floor, would rank first.
+  const riser = daily([1, 1, 1, 4, 4, 4, 4, 3]);
+  const smallerRiser = daily([1, 1, 1, 3, 3, 3, 3, 8]);
+  const faller = daily([1, 1, 1, 1, 1, 1, 1, 0.5]);
+  const fewListings = daily([1, 1, 1, 8, 8, 8, 8, 8], 5);
+  const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
+  const stash = new StashPage(ranking);
+
+  await withSoleLeagues(
+    [
+      leagueWithItems({
+        ...exchange,
+        standing: "current",
+        start: known(currentDay),
+      }),
+      leagueWithItems({
+        ...exchange,
+        standing: "ended",
+        start: known(endedDay),
+      }),
+    ],
+    "rank-stash-items",
+    async ([current, ended]) => {
+      for (const [seed, first, second] of [
+        [current, riser, smallerRiser],
+        [ended, smallerRiser, riser],
+      ] as const) {
+        const histories = {
+          "stash-0": first,
+          "stash-1": second,
+          "stash-2": faller,
+          "stash-3": fewListings,
+        };
+        await startStashPass({ seed, itemIds: Object.keys(histories) });
+        await settleStashItems({ seed, histories });
+      }
+
+      await ranking.goto();
+
+      await rankInChaosWithLowVolumeUpTo(page, ranking, 7);
+      await ranking.rankByTab(ended.name).click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("rankBy") === ended.name,
+      );
+      await ranking.itemRow("Risers", "item-0").click();
+      await ranking.expectOverviewOn("Risers", "item-0", "the click");
+
+      await navbar.pageLink("Stash").click();
+      await page.waitForURL((url) => url.pathname === "/poe1/stash");
+
+      await navbar.expectCurrentPage("Stash");
+      await stash.expectSelection({
+        base: "Chaos",
+        type: "Unique Weapon",
+        upToDay: 3,
+        fewListingsShown: false,
+        rankBy: current.name,
+        leagues: [current.name, ended.name],
+        itemsMatching: "stash-",
+        risers: [
+          { item: "stash-0", change: "+100%" },
+          { item: "stash-1", change: "+50%" },
+        ],
+        fallers: [{ item: "stash-2", change: "-50%" }],
+      });
+      await expect(
+        page.getByRole("complementary"),
+        "no overview open on the Stash page the press opened",
+      ).toHaveCount(0);
+      await expect(
+        ranking.selectedRows,
+        "no row selected on the Stash page the press opened",
+      ).toHaveCount(0);
+      await expect(
+        page,
+        "the Stash page opens with the Base currency and nothing else of the selection",
+      ).toHaveURL("/poe1/stash?base=chaos");
+    },
+  );
 });
