@@ -868,3 +868,42 @@ test("a PoE 2 Stash pass in which the failed history requests are the only ones 
     }).sort(byHistoryKey),
   );
 });
+
+test("a PoE 2 Stash pass stores every day of every item of a type, each against the currency it was priced in, including an older day listed only by items outside the ones sampled to settle the currencies", async () => {
+  // The sync samples 20 of a type's items; of these 22 it leaves out the two named here.
+  const itemIdsOutsideSample = [111, 122];
+  const dayOnlyTheyList = 1;
+  const { league, lastExaltedDay, lastDay, stash, scenario } = switchingLeague(
+    (change) => ({
+      UniqueWeapons: switchingType(
+        change,
+        Array.from({ length: 22 }, (_, position) => {
+          const id = 101 + position;
+          return {
+            id,
+            name: `Steady Weapon ${position + 1}`,
+            divinePrices: change.exaltedPerDivine.map((_, day) =>
+              day === dayOnlyTheyList && !itemIdsOutsideSample.includes(id)
+                ? null
+                : 0.2 * (position + 1) * (1 + ((position + day) % 3) / 50),
+            ),
+          };
+        }),
+      ),
+    }),
+  );
+
+  await syncExchangeThenStash({
+    realm: "poe2",
+    scenario,
+    at: `${lastDay}T12:00:00Z`,
+  });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: league });
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, {
+      pair: (_type, day) => (day <= lastExaltedDay ? "exalted" : "divine"),
+      countedFrom: lastDay,
+    }).sort(byHistoryKey),
+  );
+});
