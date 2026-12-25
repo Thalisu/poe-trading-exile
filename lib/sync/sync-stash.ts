@@ -66,10 +66,11 @@ type TypeCurrencies = {
 
 async function sampledCurrencies(args: {
   pending: PendingStashType;
+  latestDay: IsoDay;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
   readHistory: ReadHistory;
 }): Promise<TypeCurrencies> {
-  const { pending, divinePerExalted, readHistory } = args;
+  const { pending, latestDay, divinePerExalted, readHistory } = args;
   const answers = new Map<StashItemId, HistoryRead>();
   const histories: (readonly StashPoint[])[] = [];
   for (const { itemId } of sampleOf(pending.items)) {
@@ -78,13 +79,17 @@ async function sampledCurrencies(args: {
     answers.set(itemId, answer);
     if (answer.kind === "fresh") histories.push(answer.value);
   }
+  const partial = [...answers.values()].some(({ kind }) => kind === "failed");
+  // `pricedIn` holds for the latest day only, and a failed request may be the one holding it.
+  const reachesLatestDay = histories.some((points) =>
+    points.some(({ day }) => day >= latestDay),
+  );
   const currencies = settleStashCurrencies({
     histories,
-    pricedIn: pending.pricedIn,
+    pricedIn: partial && !reachesLatestDay ? null : pending.pricedIn,
     known: pending.dayCurrencies ?? new Map<IsoDay, ItemId>(),
     divinePerExalted,
   });
-  const partial = [...answers.values()].some(({ kind }) => kind === "failed");
   return { answers, currencies, partial };
 }
 
@@ -92,6 +97,7 @@ async function sampledCurrencies(args: {
 async function passCurrencies(args: {
   league: LeagueRef;
   pending: PendingStashType;
+  latestDay: IsoDay;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
   readHistory: ReadHistory;
   store: StashStore;
@@ -153,16 +159,26 @@ type PricedStashType = {
 async function poe2StashTypes(args: {
   league: LeagueRef;
   pendingTypes: readonly PendingStashType[];
+  /** The last day of an ended League, today for a current one. */
+  latestDay: IsoDay;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
   historyReader: (type: StashType) => ReadHistory;
   store: StashStore;
 }): Promise<readonly PricedStashType[]> {
-  const { league, pendingTypes, divinePerExalted, historyReader, store } = args;
+  const {
+    league,
+    pendingTypes,
+    latestDay,
+    divinePerExalted,
+    historyReader,
+    store,
+  } = args;
   const settled: (TypeCurrencies & { pending: PendingStashType })[] = [];
   for (const pending of pendingTypes) {
     const currencies = await passCurrencies({
       league,
       pending,
+      latestDay,
       divinePerExalted,
       readHistory: historyReader(pending.type),
       store,
@@ -246,7 +262,8 @@ async function stashListings(args: {
  * days its sample settles to the ones its earlier runs recorded. Every type is sampled before any item is recorded,
  * and a day a type cannot settle takes the currency of the types that did, when they all agree. A day left
  * unsettled is not recorded, and its item is recorded without an etag, so its next read asks for the whole history.
- * That item stays pending when a sample request that failed might have settled the day, and is settled otherwise.
+ * When a sample request failed and no history read reaches the latest day, the type's currency dates no day of them.
+ * An item left with an unsettled day stays pending when a sample request that failed might have settled the day, and is settled otherwise.
  * A 404 to an item's history settles that item with nothing recorded, and its next pass asks again. Any
  * other failed history request leaves its item pending and its League's pass running; the run goes on and
  * rejects with the first such failure once every turn has been taken. A PoE 2 type left with no currency by such
@@ -300,6 +317,9 @@ export async function syncStash(args: {
         : await poe2StashTypes({
             league,
             pendingTypes,
+            latestDay:
+              lastDay ??
+              (new Date(args.clock.now()).toISOString().slice(0, 10) as IsoDay),
             divinePerExalted,
             historyReader,
             store,

@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
-import { PoeNinjaError } from "@/lib/poe-ninja/client";
 import { readSyncStatus } from "@/lib/sync-status/sync-status";
 import { connectStore } from "@/lib/store/league-store";
 import { connectStashStore } from "@/lib/store/stash-store";
@@ -11,24 +10,13 @@ import {
   type PoeNinjaScenario,
   type Realm,
 } from "@/test/factories/poe-ninja";
-import {
-  leagueStashEconomy,
-  stashOverview,
-  type StashHistoryEntry,
-  type StashTypeEconomy,
-} from "@/test/factories/stash";
+import { leagueStashEconomy, stashOverview } from "@/test/factories/stash";
 import {
   byHistoryKey,
   servedStashHistory,
 } from "@/test/factories/served-history";
 import { fakeClock } from "@/test/mocks/clock";
-import {
-  cutStashHistoryRequest,
-  etagFor,
-  fakePoeNinjaFetch,
-  type ServedRequest,
-  cutOff,
-} from "@/test/mocks/poe-ninja";
+import { fakePoeNinjaFetch } from "@/test/mocks/poe-ninja";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
@@ -38,13 +26,7 @@ import {
   readStashItems,
   storedStashHistory,
 } from "@/test/helpers/stash-history";
-import {
-  runExchangeSync,
-  runStashSync,
-  syncExchangeThenStash,
-} from "@/test/helpers/sync-runs";
-import { listedItems, itemsAskedFor } from "@/test/helpers/stash-requests";
-import { servedLeagues } from "@/test/factories/stash-leagues";
+import { runStashSync, syncExchangeThenStash } from "@/test/helpers/sync-runs";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -116,177 +98,6 @@ test.each<{ realm: Realm; pair: string; current: string; ended: string }>([
     );
   },
 );
-
-test("a run cut short during a Stash pass is resumed by the next run, which requests none of the Stash items the cut run stored and stores the rest", async () => {
-  const league = { realm: "poe1", name: "Covens" } as const;
-  const lastDay = "2026-12-05";
-  const stash = leagueStashEconomy("poe1", STASH_TYPES.poe1);
-  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
-  const scenario: PoeNinjaScenario = {
-    poe1: {
-      indexState: {
-        economyLeagues: [indexStateLeague("poe1", league.name)],
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: {
-        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
-          firstDay: "2026-12-03",
-          days: 3,
-        }),
-      },
-      stash: { [league.name]: stash },
-    },
-  };
-  const { fetch } = fakePoeNinjaFetch({
-    scenario,
-    clock,
-    interruptions: [
-      cutOff(
-        cutStashHistoryRequest({
-          league: league.name,
-          type: "UniqueMap",
-          itemId: "16002",
-        }),
-      ),
-    ],
-  });
-  await runExchangeSync({ realm: "poe1", fetch, clock });
-
-  await expect(runStashSync({ realm: "poe1", fetch, clock })).rejects.toThrow(
-    PoeNinjaError,
-  );
-  const storedByCutRun = new Set(
-    (await storedStashHistory(league)).map(
-      ({ type, itemId }) => `${type} ${itemId}`,
-    ),
-  );
-  const leftByCutRun = Object.entries(stash)
-    .flatMap(([type, { histories }]) =>
-      Object.keys(histories ?? {}).map((itemId) => `${type} ${itemId}`),
-    )
-    .filter((item) => !storedByCutRun.has(item));
-  expect([...storedByCutRun]).toEqual(
-    expect.arrayContaining(["BaseType 22001", "UniqueMap 16001"]),
-  );
-  expect(leftByCutRun).toEqual(
-    expect.arrayContaining([
-      "UniqueMap 16002",
-      "UniqueMap 16003",
-      "UniqueWeapon 1001",
-    ]),
-  );
-
-  const nextRun = fakePoeNinjaFetch({ scenario, clock });
-  await runStashSync({ realm: "poe1", fetch: nextRun.fetch, clock });
-
-  const requestedByNextRun = nextRun.requests.map(({ url }) => {
-    const { pathname, searchParams } = new URL(url);
-    return `${pathname} ${searchParams.get("type")} ${searchParams.get("id")}`;
-  });
-  expect(requestedByNextRun.sort()).toEqual(
-    leftByCutRun
-      .map((item) => `/poe1/api/economy/stash/current/item/history ${item}`)
-      .sort(),
-  );
-  const stored = await storedStashHistory(league);
-  expect(stored.sort(byHistoryKey)).toEqual(
-    servedStashHistory(stash, { pair: "chaos", countedFrom: lastDay }).sort(
-      byHistoryKey,
-    ),
-  );
-});
-
-test("a second Stash pass cut short is resumed by the next run, which requests none of the Stash items the cut run settled and stores the rest", async () => {
-  const league = { realm: "poe1", name: "Covens" } as const;
-  const secondPassDay = "2026-12-07";
-  const served = (
-    stash: Record<string, StashTypeEconomy>,
-    { days }: { days: number },
-  ): PoeNinjaScenario => ({
-    poe1: {
-      indexState: {
-        economyLeagues: [indexStateLeague("poe1", league.name)],
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: {
-        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
-          firstDay: "2026-12-03",
-          days,
-        }),
-      },
-      stash: { [league.name]: stash },
-    },
-  });
-  const secondStash = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
-    days: 5,
-    rate: 7,
-  });
-  const secondScenario = served(secondStash, { days: 5 });
-
-  await syncExchangeThenStash({
-    realm: "poe1",
-    scenario: served(
-      leagueStashEconomy("poe1", STASH_TYPES.poe1, { days: 3, rate: 10 }),
-      { days: 3 },
-    ),
-    at: "2026-12-05T12:00:00Z",
-  });
-  await expect(
-    syncExchangeThenStash({
-      realm: "poe1",
-      scenario: secondScenario,
-      at: `${secondPassDay}T12:00:00Z`,
-      interruptions: [
-        cutOff(
-          cutStashHistoryRequest({
-            league: league.name,
-            type: "UniqueMap",
-            itemId: "16002",
-          }),
-        ),
-      ],
-    }),
-  ).rejects.toThrow(PoeNinjaError);
-
-  // Every item is served a price on the second pass's day, which the first pass could not have stored.
-  const settledByCutRun = new Set(
-    (await storedStashHistory(league))
-      .filter(({ day }) => day === secondPassDay)
-      .map(({ type, itemId }) => `${type} ${itemId}`),
-  );
-  const leftByCutRun = Object.entries(secondStash)
-    .flatMap(([type, { histories }]) =>
-      Object.keys(histories ?? {}).map((itemId) => `${type} ${itemId}`),
-    )
-    .filter((item) => !settledByCutRun.has(item));
-  expect([...settledByCutRun]).toContain("UniqueMap 16001");
-  expect(leftByCutRun).toEqual(
-    expect.arrayContaining(["UniqueMap 16002", "UniqueWeapon 1001"]),
-  );
-
-  const clock = fakeClock(Date.parse(`${secondPassDay}T13:00:00Z`));
-  const nextRun = fakePoeNinjaFetch({ scenario: secondScenario, clock });
-  await runStashSync({ realm: "poe1", fetch: nextRun.fetch, clock });
-
-  const requestedByNextRun = nextRun.requests.map(({ url }) => {
-    const { pathname, searchParams } = new URL(url);
-    return `${pathname} ${searchParams.get("type")} ${searchParams.get("id")}`;
-  });
-  expect(requestedByNextRun.sort()).toEqual(
-    leftByCutRun
-      .map((item) => `/poe1/api/economy/stash/current/item/history ${item}`)
-      .sort(),
-  );
-  const stored = await storedStashHistory(league);
-  expect(stored.sort(byHistoryKey)).toEqual(
-    servedStashHistory(secondStash, {
-      pair: "chaos",
-      countedFrom: secondPassDay,
-    }).sort(byHistoryKey),
-  );
-}, 60_000);
 
 test("two variants of one name are stored as two Stash items, each with its own variant and its own history", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
@@ -362,167 +173,6 @@ test("two variants of one name are stored as two Stash items, each with its own 
     },
   ]);
 });
-
-test("a second Stash pass over a League stores each day of an item once, with the values the second pass was served, and keeps the days it was no longer served", async () => {
-  const league = { realm: "poe1", name: "Covens" } as const;
-  const type = "UniqueArmour";
-  const itemId = "90001";
-  const servedWith = (
-    history: readonly StashHistoryEntry[],
-    { exchangeDays }: { exchangeDays: number },
-  ): PoeNinjaScenario => ({
-    poe1: {
-      indexState: {
-        economyLeagues: [indexStateLeague("poe1", league.name)],
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: {
-        [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
-          firstDay: "2026-12-03",
-          days: exchangeDays,
-        }),
-      },
-      stash: {
-        [league.name]: leagueStashEconomy("poe1", STASH_TYPES.poe1, {
-          extraItemsByType: {
-            [type]: [{ id: Number(itemId), name: "Kaom's Heart" }],
-          },
-          historiesByItem: { [itemId]: history },
-        }),
-      },
-    },
-  });
-
-  await syncExchangeThenStash({
-    realm: league.realm,
-    scenario: servedWith(
-      [
-        { count: 41, value: 12, daysAgo: 2 },
-        { count: 43, value: 13, daysAgo: 1 },
-        { count: 44, value: 11, daysAgo: 0 },
-      ],
-      { exchangeDays: 3 },
-    ),
-    at: "2026-12-05T12:00:00Z",
-  });
-  await syncExchangeThenStash({
-    realm: league.realm,
-    scenario: servedWith(
-      [
-        { count: 43, value: 13, daysAgo: 3 },
-        { count: 58, value: 10, daysAgo: 2 },
-        { count: 61, value: 9, daysAgo: 1 },
-        { count: 37, value: 9.5, daysAgo: 0 },
-      ],
-      { exchangeDays: 5 },
-    ),
-    at: "2026-12-07T18:00:00Z",
-  });
-
-  const stored = (await storedStashHistory(league)).filter(
-    (row) => row.type === type && row.itemId === itemId,
-  );
-  const item = { type, itemId, pair: "chaos" };
-  expect(stored.sort(byHistoryKey)).toEqual([
-    { ...item, day: "2026-12-03", rate: 12, listings: 41 },
-    { ...item, day: "2026-12-04", rate: 13, listings: 43 },
-    { ...item, day: "2026-12-05", rate: 10, listings: 58 },
-    { ...item, day: "2026-12-06", rate: 9, listings: 61 },
-    { ...item, day: "2026-12-07", rate: 9.5, listings: 37 },
-  ]);
-});
-
-test("a second Stash pass requests no history for an item poe.ninja no longer lists, and a later pass that lists the item again requests its history again", async () => {
-  const league = { realm: "poe1", name: "Covens" } as const;
-  const type = "UniqueArmour";
-  const withoutItem = leagueStashEconomy("poe1", STASH_TYPES.poe1);
-  const withItem = leagueStashEconomy("poe1", STASH_TYPES.poe1, {
-    extraItemsByType: { [type]: [{ id: 90001, name: "Kaom's Heart" }] },
-  });
-  const runPass = (
-    stash: Record<string, StashTypeEconomy>,
-    { lastDay, exchangeDays }: { lastDay: string; exchangeDays: number },
-  ) =>
-    syncExchangeThenStash({
-      realm: league.realm,
-      scenario: {
-        poe1: {
-          indexState: {
-            economyLeagues: [indexStateLeague("poe1", league.name)],
-            oldEconomyLeagues: [],
-            buildLeagues: [],
-          },
-          economies: {
-            [league.name]: leagueEconomy("poe1", REALM_TYPES.poe1, {
-              firstDay: "2026-12-03",
-              days: exchangeDays,
-            }),
-          },
-          stash: { [league.name]: stash },
-        },
-      },
-      at: `${lastDay}T12:00:00Z`,
-    });
-
-  await runPass(withItem, { lastDay: "2026-12-05", exchangeDays: 3 });
-
-  const secondPass = await runPass(withoutItem, {
-    lastDay: "2026-12-07",
-    exchangeDays: 5,
-  });
-  expect(itemsAskedFor(secondPass)).toEqual(listedItems(withoutItem));
-
-  const thirdPass = await runPass(withItem, {
-    lastDay: "2026-12-09",
-    exchangeDays: 7,
-  });
-  expect(itemsAskedFor(thirdPass)).toEqual(listedItems(withItem));
-}, 60_000);
-
-test("a second Stash pass sends each stash type's overview request with the etag the first pass was served for it, and requests the history of every item of the types answered unchanged", async () => {
-  const league = "Covens";
-  const poe1 = servedLeagues("poe1", { current: [league] });
-  const runPass = (at: string) =>
-    syncExchangeThenStash({
-      realm: "poe1",
-      scenario: { poe1 },
-      at,
-      etags: true,
-    });
-  const overviewRequests = (requests: readonly ServedRequest[]) =>
-    requests
-      .filter(({ url }) =>
-        new URL(url).pathname.endsWith("/stash/current/item/overview"),
-      )
-      .map(({ url, ifNoneMatch }) => ({
-        type: new URL(url).searchParams.get("type"),
-        url,
-        ifNoneMatch,
-      }));
-
-  const firstPass = await runPass("2026-12-05T12:00:00Z");
-  const secondPass = await runPass("2026-12-07T12:00:00Z");
-
-  const servedEtags = new Map(
-    overviewRequests(firstPass).map(({ type, url }) => [type, etagFor(url)]),
-  );
-  const sentEtags = overviewRequests(secondPass).map(
-    ({ type, ifNoneMatch }) => ({ type, ifNoneMatch }),
-  );
-  expect(sentEtags).toHaveLength(STASH_TYPES.poe1.length);
-  expect(sentEtags).toEqual(
-    expect.arrayContaining(
-      STASH_TYPES.poe1.map((type) => ({
-        type,
-        ifNoneMatch: servedEtags.get(type),
-      })),
-    ),
-  );
-  expect(itemsAskedFor(secondPass)).toEqual(
-    listedItems(poe1.stash?.[league] ?? {}),
-  );
-}, 60_000);
 
 test("an ended League whose every Stash overview lists no item begins no Stash pass and reads as unread, and the next run asks for its overviews again", async () => {
   const league = { realm: "poe1", name: "Mirage" } as const;

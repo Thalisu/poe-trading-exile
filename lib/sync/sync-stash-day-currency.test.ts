@@ -817,3 +817,54 @@ test("a PoE 2 Stash pass resumed for items nobody listed on the League's latest 
       .sort(byHistoryKey),
   );
 });
+
+test("a PoE 2 Stash pass in which the failed history requests are the only ones holding a type's days since its switch to divine ends up storing every day of every item of the type against the currency it was priced in, once a later run resumes it", async () => {
+  const { league, lastExaltedDay, lastDay, stash, scenario } = switchingLeague(
+    (change) => ({
+      UniqueWeapons: switchingType(change, [
+        {
+          id: 1,
+          name: "Bow last listed on the last exalted day",
+          divinePrices: [2, 2.2, 2.1, 2.3, null, null, null, null],
+        },
+        {
+          id: 2,
+          name: "Mace last listed on the last exalted day",
+          divinePrices: [0.4, 0.38, 0.42, 0.45, null, null, null, null],
+        },
+        {
+          id: 3,
+          name: "Staff listed every day",
+          divinePrices: [12, 13, 12.5, 11.5, 12, 13.5, 14, 13],
+        },
+        {
+          id: 4,
+          name: "Spear listed every day",
+          divinePrices: [1.1, 1.2, 1.15, 1.1, 1.05, 1.1, 1.2, 1.1],
+        },
+      ]),
+    }),
+  );
+  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
+  const { fetch } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    interruptions: ["3", "4"].map((itemId) =>
+      cutStashHistoryRequest({ league, type: "UniqueWeapons", itemId }),
+    ),
+  });
+  await runExchangeSync({ realm: "poe2", fetch, clock });
+  await expect(runStashSync({ realm: "poe2", fetch, clock })).rejects.toThrow(
+    PoeNinjaError,
+  );
+
+  await runStashSync({ realm: "poe2", fetch, clock });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: league });
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, {
+      pair: (_type, day) => (day <= lastExaltedDay ? "exalted" : "divine"),
+      countedFrom: lastDay,
+    }).sort(byHistoryKey),
+  );
+});

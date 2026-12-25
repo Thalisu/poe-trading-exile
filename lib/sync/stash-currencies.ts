@@ -14,11 +14,11 @@ type SettledDay = {
  * exalted or divine with nothing to mark the change (read off its live API on 2026-12-23), so each day is
  * compared with a later settled one: how the items moved together between the two tells which currency the
  * earlier day is in. A day of `known` keeps its currency. The newest day takes `pricedIn` only when it is later
- * than every known day. A day that cannot be settled is absent.
+ * than every known day; a null `pricedIn` leaves it unsettled. A day that cannot be settled is absent.
  */
 export function settleStashCurrencies(args: {
   histories: readonly (readonly StashPoint[])[];
-  pricedIn: ItemId;
+  pricedIn: ItemId | null;
   known: ReadonlyMap<IsoDay, ItemId>;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
 }): ReadonlyMap<IsoDay, ItemId> {
@@ -58,6 +58,7 @@ export function settleStashCurrencies(args: {
     }
     if (
       index === 0 &&
+      pricedIn !== null &&
       [...known.keys()].every((settledDay) => settledDay < day)
     ) {
       settle(day, pricedIn, rates);
