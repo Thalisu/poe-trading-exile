@@ -13,17 +13,19 @@ type SettledDay = {
  * The currency each day of one PoE 2 stash type's histories is priced in. poe.ninja serves earlier days in
  * exalted or divine with nothing to mark the change (read off its live API on 2026-12-23), so each day is
  * compared with a later settled one: how the items moved together between the two tells which currency the
- * earlier day is in. A day that cannot be settled is absent.
+ * earlier day is in. A day of `known` keeps its currency. The newest day takes `pricedIn` only when it is later
+ * than every known day. A day that cannot be settled is absent.
  */
 export function settleStashCurrencies(args: {
   histories: readonly (readonly StashPoint[])[];
   pricedIn: ItemId;
+  known: ReadonlyMap<IsoDay, ItemId>;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
 }): ReadonlyMap<IsoDay, ItemId> {
-  const { pricedIn, divinePerExalted } = args;
+  const { pricedIn, known, divinePerExalted } = args;
   const days = ratesByDay(args.histories);
   const newestFirst = [...days].sort(([a], [b]) => b.localeCompare(a));
-  const currencies = new Map<IsoDay, ItemId>();
+  const currencies = new Map(known);
   // Oldest first, so the nearest later day is found from the end.
   const settled: SettledDay[] = [];
 
@@ -49,7 +51,15 @@ export function settleStashCurrencies(args: {
   };
 
   for (const [index, [day, rates]] of newestFirst.entries()) {
-    if (index === 0) {
+    const knownCurrency = known.get(day);
+    if (knownCurrency !== undefined) {
+      settle(day, knownCurrency, rates);
+      continue;
+    }
+    if (
+      index === 0 &&
+      [...known.keys()].every((settledDay) => settledDay < day)
+    ) {
       settle(day, pricedIn, rates);
       continue;
     }

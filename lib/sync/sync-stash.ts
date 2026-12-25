@@ -60,15 +60,15 @@ type TypeCurrencies = {
   /** Answers already read to settle the currencies, not to be asked for again. */
   readonly answers: ReadonlyMap<StashItemId, HistoryRead>;
   readonly currencies: ReadonlyMap<IsoDay, ItemId>;
-  /** A sample request failed and a day of the histories read stayed unsettled, so the type is not done. */
-  readonly short: boolean;
+  /** A sample request failed, so a later run may settle a day `currencies` lacks. */
+  readonly partial: boolean;
 };
 
 async function sampledCurrencies(args: {
   pending: PendingStashType;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
   readHistory: ReadHistory;
-}): Promise<TypeCurrencies | null> {
+}): Promise<TypeCurrencies> {
   const { pending, divinePerExalted, readHistory } = args;
   const answers = new Map<StashItemId, HistoryRead>();
   const histories: (readonly StashPoint[])[] = [];
@@ -78,46 +78,31 @@ async function sampledCurrencies(args: {
     answers.set(itemId, answer);
     if (answer.kind === "fresh") histories.push(answer.value);
   }
-  // Currencies settled from nothing only because requests failed would leave every other item with no day.
-  const failed = [...answers.values()].some(({ kind }) => kind === "failed");
-  if (failed && histories.length === 0) return null;
   const currencies = settleStashCurrencies({
     histories,
     pricedIn: pending.pricedIn,
+    known: pending.dayCurrencies ?? new Map<IsoDay, ItemId>(),
     divinePerExalted,
   });
-  const short =
-    failed &&
-    histories.some((points) => points.some(({ day }) => !currencies.has(day)));
-  return { answers, currencies, short };
+  const partial = [...answers.values()].some(({ kind }) => kind === "failed");
+  return { answers, currencies, partial };
 }
 
-/** A PoE 2 type's currencies for the running pass, sampled only when the pass has not settled them and recorded only from a sample not cut short; null when no sample could be read to settle them. */
+/** A PoE 2 type's currencies for the running pass: the ones its earlier runs recorded and the ones a sample of its pending items adds, recorded together. */
 async function passCurrencies(args: {
   league: LeagueRef;
   pending: PendingStashType;
   divinePerExalted: ReadonlyMap<IsoDay, Rate>;
   readHistory: ReadHistory;
   store: StashStore;
-}): Promise<TypeCurrencies | null> {
+}): Promise<TypeCurrencies> {
   const { league, pending, store } = args;
-  if (pending.dayCurrencies !== null) {
-    return {
-      answers: new Map(),
-      currencies: pending.dayCurrencies,
-      short: false,
-    };
-  }
   const sampled = await sampledCurrencies(args);
-  if (sampled === null) return null;
-  // Recorded currencies are never sampled again in the pass.
-  if (!sampled.short) {
-    await store.recordDayCurrencies({
-      league,
-      type: pending.type,
-      currencies: sampled.currencies,
-    });
-  }
+  await store.recordDayCurrencies({
+    league,
+    type: pending.type,
+    currencies: sampled.currencies,
+  });
   return sampled;
 }
 
@@ -160,11 +145,11 @@ type PricedStashType = {
   /** Answers already read to settle the currencies, not to be asked for again. */
   readonly answers: ReadonlyMap<StashItemId, HistoryRead>;
   readonly currencyOn: (day: IsoDay) => ItemId | undefined;
-  /** Its items are stored but stay pending. */
-  readonly short: boolean;
+  /** Whether a later run may settle a day `currencyOn` has no currency for. */
+  readonly mayYetSettle: (day: IsoDay) => boolean;
 };
 
-/** Every type's currencies are settled before any item is priced, as one type's unsettled day takes the others'. A type no sample of which could be read is left out. */
+/** Every type's currencies are settled before any item is priced, as one type's unsettled day takes the others'. A type left with no currency by failed requests is left out. */
 async function poe2StashTypes(args: {
   league: LeagueRef;
   pendingTypes: readonly PendingStashType[];
@@ -182,19 +167,22 @@ async function poe2StashTypes(args: {
       readHistory: historyReader(pending.type),
       store,
     });
-    if (currencies !== null) settled.push({ pending, ...currencies });
+    settled.push({ pending, ...currencies });
   }
   // From the store: a resumed pass has no pending item of the types an earlier run recorded in full.
-  const leagueCurrencies = agreedCurrencies([
-    ...(await store.settledDayCurrencies({ league })),
-    ...settled.filter(({ short }) => short).map(({ currencies }) => currencies),
-  ]);
-  return settled.map(({ pending, answers, currencies, short }) => ({
-    pending,
-    answers,
-    short,
-    currencyOn: (day) => currencies.get(day) ?? leagueCurrencies.get(day),
-  }));
+  const recorded = await store.settledDayCurrencies({ league });
+  const leagueCurrencies = agreedCurrencies(recorded);
+  const settledDays = new Set(recorded.flatMap((days) => [...days.keys()]));
+  const anyPartial = settled.some(({ partial }) => partial);
+  return settled
+    .filter(({ currencies, partial }) => !partial || currencies.size > 0)
+    .map(({ pending, answers, currencies, partial }) => ({
+      pending,
+      answers,
+      currencyOn: (day) => currencies.get(day) ?? leagueCurrencies.get(day),
+      // A day the types dispute stays disputed whatever another type's failed requests hold.
+      mayYetSettle: (day) => partial || (anyPartial && !settledDays.has(day)),
+    }));
 }
 
 async function syncStashType(args: {
@@ -205,7 +193,7 @@ async function syncStashType(args: {
   store: StashStore;
 }): Promise<void> {
   const { league, readHistory, store } = args;
-  const { pending, answers, currencyOn, short } = args.priced;
+  const { pending, answers, currencyOn, mayYetSettle } = args.priced;
   for (const { itemId, etag } of pending.items) {
     const history =
       answers.get(itemId) ?? (await readHistory({ itemId, etag }));
@@ -216,7 +204,11 @@ async function syncStashType(args: {
       itemId,
       answer: pricedAnswer(history, currencyOn),
       at: new Date(args.clock.now()),
-      keepPending: short,
+      keepPending:
+        history.kind === "fresh" &&
+        history.value.some(
+          ({ day }) => currencyOn(day) === undefined && mayYetSettle(day),
+        ),
     });
   }
 }
@@ -250,16 +242,15 @@ async function stashListings(args: {
  * written. A turn that resumes a running pass reads no overview. Either way the history
  * of each pending item is then read and recorded, and the pass completed. In PoE 1 every day is recorded
  * against its type's currency. In PoE 2 that currency holds for the latest day only, so a sample of each
- * type's pending items is read first, without etags, to settle the currency of each day, once per pass: a resumed
- * pass prices against the stored ones. Every type is sampled before any item is recorded, and a day a type cannot
- * settle from its own sample takes the currency of the types that did, when they all agree. A day left
- * unsettled is not recorded, and its item is recorded without an etag, so its next pass reads the whole history again.
+ * type's pending items is read first, without etags, to settle the currency of each day; a resumed pass adds the
+ * days its sample settles to the ones its earlier runs recorded. Every type is sampled before any item is recorded,
+ * and a day a type cannot settle takes the currency of the types that did, when they all agree. A day left
+ * unsettled is not recorded, and its item is recorded without an etag, so its next read asks for the whole history.
+ * That item stays pending when a sample request that failed might have settled the day, and is settled otherwise.
  * A 404 to an item's history settles that item with nothing recorded, and its next pass asks again. Any
  * other failed history request leaves its item pending and its League's pass running; the run goes on and
- * rejects with the first such failure once every turn has been taken. A PoE 2 type none of whose samples
- * could be read because of such failures stays pending whole. One whose other samples leave a day of theirs
- * unsettled has what was settled stored, but keeps every item pending and none of its currencies, so a later
- * run reads and samples it whole. A failed overview request likewise leaves
+ * rejects with the first such failure once every turn has been taken. A PoE 2 type left with no currency by such
+ * failures stays pending whole. A failed overview request likewise leaves
  * its League with no pass begun, to be tried again by a later run. A request the client gives up on after a
  * 429 or 503 rejects and ends the run at once.
  */
@@ -304,7 +295,7 @@ export async function syncStash(args: {
             pending,
             answers: new Map(),
             currencyOn: () => pending.pricedIn,
-            short: false,
+            mayYetSettle: () => false,
           }))
         : await poe2StashTypes({
             league,
