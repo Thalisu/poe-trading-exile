@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { EconomyType } from "@/lib/economy/realms";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
 import type {
   IsoDay,
   ItemId,
@@ -22,9 +22,23 @@ export const corePair = {
   secondary: "chaos" as ItemId,
 };
 
-/** One history day per rate, from Day 0 on, each traded at `volume`. */
-export const daily = (rates: readonly number[], volume = 100): HistoryDay[] =>
-  rates.map((rate, day) => ({ day, rate, volume }));
+/** One history day per rate, from Day 0 on, each traded at `volume`, or day `i` at `volume[i]` when it lists one per rate. */
+export const daily = (
+  rates: readonly number[],
+  volume: number | readonly number[] = 100,
+): HistoryDay[] =>
+  rates.map((rate, day) => ({
+    day,
+    rate,
+    volume: typeof volume === "number" ? volume : volume[day],
+  }));
+
+/**
+ * A `secondaryHistory` over the first `days` League days with Chaos still at a hundredth of a Divine, so an item's Change
+ * reads the same in the Chaos Base currency as in Divine.
+ */
+export const chaosAtAHundredthOver = (days: number): HistoryDay[] =>
+  daily(Array.from({ length: days }, () => 0.01));
 
 /** A League start under `corePair` whose Day 0 is `dayZero`. */
 export const known = (dayZero: string) => ({
@@ -108,6 +122,16 @@ export type ItemSeed = {
   readonly image: string;
   /** Empty for an item with no history rows stored. */
   readonly history: readonly HistoryDay[];
+};
+
+/** An item a League's Stash pass lists; its history is stored apart, as the pass settles it. */
+export type StashItemSeed = {
+  readonly itemId: string;
+  readonly type: StashType;
+  /** The item id by default. */
+  readonly name?: string;
+  /** What tells it from another item of its name, such as "6 links"; none by default, an item priced as one. */
+  readonly variant?: string;
 };
 
 export type LeagueSeed = {

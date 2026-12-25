@@ -1,28 +1,10 @@
 .shell {
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
   max-width: 1680px;
   margin-inline: auto;
   padding: var(--space-4) var(--space-5) var(--space-6);
   gap: var(--space-4);
-}
-
-.masthead {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
-}
-
-.wordmark {
-  font-size: var(--text-l);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.masthead-note {
-  color: var(--ink-muted);
-  font-size: var(--text-s);
 }
 
 .screen {

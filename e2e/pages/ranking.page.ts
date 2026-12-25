@@ -1,38 +1,47 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { Realm } from "@/lib/economy/types";
 
+import { Navbar } from "./navbar.page";
 import { OverviewPanel } from "./overview-panel.page";
 import { RankingLayout } from "./ranking-layout.page";
+import {
+  type ExpectedSharedSelection,
+  expectSharedSelection,
+} from "./shared-selection";
 import { escapeRegExp } from "./text";
 
 export type RankingTableTitle = "Risers" | "Fallers";
 
-/** A row the ranking is expected to hold: its item, its Change, and whether it is marked low volume. */
+/** A row the ranking is expected to hold: its item, its Change, and whether its page tags it as under the floor. */
 export type ExpectedRow = {
   readonly item: string;
   readonly change: string;
+  /** Tagged "low volume", on the Exchange page. */
   readonly lowVolume?: boolean;
+  /** Tagged "few listings", on the Stash page; `StashPage.expectSelection` reads it, and holds every other row to no tag. */
+  readonly fewListings?: boolean;
 };
 
-/** Every choice of the ranking controls and the ranking they draw, as `expectSelection` reads them back. */
-export type ExpectedSelection = {
-  readonly base: string;
-  readonly upToDay: number;
-  readonly lowVolumeShown: boolean;
-  readonly rankBy: string;
-  /** Every League checked in the Leagues picker, and no other. */
+/** The Leagues an address names, and the one of them its tables are ranked by. */
+export type PinnedLeagues = {
   readonly leagues: readonly string[];
-  /** Only the rows whose name holds this text are read, so items the seed does not own stay out of the lists. */
-  readonly itemsMatching: string;
-  /** The full lists of rows matching `itemsMatching`, in rank order. */
-  readonly risers: readonly ExpectedRow[];
-  readonly fallers: readonly ExpectedRow[];
+  readonly rankBy: string;
 };
 
-/** The ranking screen at `/`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
+/** Every choice of the Exchange page's ranking controls and the ranking they draw, as `expectSelection` reads them back. */
+export type ExpectedSelection = ExpectedSharedSelection & {
+  readonly lowVolumeShown: boolean;
+};
+
+/** The ranking screen, PoE 1's Exchange page at `/poe1`, reached by role only, so the pages `cacheComponents` keeps hidden stay out of reach. */
 export class RankingPage {
+  /** The Exchange page's own title, the level-1 heading "Exchange" in the `main` landmark, shown whatever Leagues are stored. */
+  readonly heading: Locator;
+  /** The placeholder shown under the page's title until the ranking has been read; it has no role, so it is reached by its label. */
+  readonly skeleton: Locator;
   readonly controls: Locator;
   readonly typeSelect: Locator;
+  /** The button showing the selected Leagues, which opens the Leagues picker. */
+  readonly leaguesButton: Locator;
   readonly upToDay: Locator;
   readonly lowVolumeSwitch: Locator;
   readonly rankByTabs: Locator;
@@ -48,15 +57,35 @@ export class RankingPage {
   readonly layout: RankingLayout;
   /** The note shown in place of the tables when no League is selected. */
   readonly noLeagueSelected: Locator;
+  /** The note shown in place of the tables when the Realm has no League stored yet. */
+  readonly noLeagueSynced: Locator;
 
   constructor(private readonly page: Page) {
     this.overviewPanel = new OverviewPanel(page);
-    this.layout = new RankingLayout(this);
+    this.layout = new RankingLayout(this, new Navbar(page));
+    this.noLeagueSynced = page
+      .getByText(
+        "No leagues synced yet. The first sync starts within 8 hours.",
+        {
+          exact: true,
+        },
+      )
+      .filter({ visible: true });
     this.noLeagueSelected = page
       .getByText("Select a league to see its ranking.", { exact: true })
       .filter({ visible: true });
+    this.heading = page
+      .getByRole("main")
+      .getByRole("heading", { level: 1, name: "Exchange", exact: true });
+    this.skeleton = page
+      .getByLabel("Loading the ranking", { exact: true })
+      .filter({ visible: true });
     this.controls = page.getByRole("group", { name: "Ranking controls" });
     this.typeSelect = this.controls.getByRole("combobox", { name: "Type" });
+    this.leaguesButton = this.controls.getByRole("button", {
+      description: "Leagues",
+      exact: true,
+    });
     this.upToDay = this.controls.getByRole("spinbutton", { name: "Up to day" });
     this.lowVolumeSwitch = this.controls.getByRole("switch", {
       name: "Show low volume",
@@ -75,22 +104,20 @@ export class RankingPage {
   }
 
   /**
-   * Opens the screen with no query string, in its default state; with `selection`, pinned to those Leagues ranked by `rankBy`,
-   * in `realm` when given, else in the default Realm, PoE 1.
+   * Opens PoE 1's Exchange page with no query string, in its default state; with `selection`, pinned to those Leagues ranked
+   * by `rankBy`. `path` opens another ranking page the same way.
    */
-  async goto(selection?: {
-    leagues: readonly string[];
-    rankBy: string;
-    realm?: Realm;
-  }): Promise<void> {
+  async goto(
+    selection?: PinnedLeagues,
+    path: "/poe1" | "/poe1/stash" | "/poe2" = "/poe1",
+  ): Promise<void> {
     if (selection === undefined) {
-      await this.page.goto("/");
+      await this.page.goto(path);
     } else {
       const params = new URLSearchParams();
-      if (selection.realm !== undefined) params.set("realm", selection.realm);
       for (const league of selection.leagues) params.append("league", league);
       params.set("rankBy", selection.rankBy);
-      await this.page.goto(`/?${params.toString()}`);
+      await this.page.goto(`${path}?${params.toString()}`);
     }
     await this.untilInteractive();
   }
@@ -109,7 +136,7 @@ export class RankingPage {
    * once the router has hydrated and listens for history changes; from then on React hydrates on the first input and
    * replays it.
    */
-  private async untilInteractive(): Promise<void> {
+  async untilInteractive(): Promise<void> {
     await this.page.waitForFunction(() => "nd" in window);
   }
 
@@ -128,7 +155,7 @@ export class RankingPage {
     });
   }
 
-  /** The radio of `option` in the controls' segmented choice under `legend`, such as Realm or Base currency. */
+  /** The radio of `option` in the controls' segmented choice named `legend`, such as Base currency. */
   segment(legend: string, option: string): Locator {
     return this.controls
       .getByRole("group", { name: legend, exact: true })
@@ -137,9 +164,7 @@ export class RankingPage {
 
   /** Opens the Leagues picker and returns it; its checkboxes are hidden until it is open. */
   async openLeagues(): Promise<Locator> {
-    await this.controls
-      .getByRole("button", { description: "Leagues", exact: true })
-      .click();
+    await this.leaguesButton.click();
     return this.controls.getByRole("group", { name: "Leagues", exact: true });
   }
 
@@ -176,6 +201,22 @@ export class RankingPage {
    */
   rankByTabSync(league: string): Locator {
     return this.rankByTab(league).locator(".tab-sync");
+  }
+
+  /** The note above the tables saying they rank only what `league` has synced so far. */
+  stillSyncingNote(league: string): Locator {
+    return this.page
+      .getByText(`Ranking incomplete: ${league} is still syncing.`, {
+        exact: true,
+      })
+      .filter({ visible: true });
+  }
+
+  /** The note shown in place of the tables when `league` has no item of `type` synced yet; `type` is the label the Type select shows. */
+  noItemsSyncedNote(type: string, league: string): Locator {
+    return this.page
+      .getByText(`No ${type} items synced for ${league} yet.`, { exact: true })
+      .filter({ visible: true });
   }
 
   /** The column holding the Risers and Fallers tables, the tab panel of the active "Rank by" tab. */
@@ -255,45 +296,10 @@ export class RankingPage {
    * tables rank `expected`'s rows with their Changes over the Window it sets. Opens and closes the Leagues picker on the way.
    */
   async expectSelection(expected: ExpectedSelection): Promise<void> {
-    await expect(this.segment("Base currency", expected.base)).toBeChecked();
-    await expect(this.upToDay).toHaveValue(String(expected.upToDay));
     await expect(this.lowVolumeSwitch).toBeChecked({
       checked: expected.lowVolumeShown,
     });
-    await expect(this.activeRankByTab()).toHaveAccessibleName(expected.rankBy);
-    const leagues = await this.openLeagues();
-    for (const league of expected.leagues) {
-      await expect(
-        leagues.getByRole("checkbox", { name: league, exact: true }),
-      ).toBeChecked();
-    }
-    await expect(leagues.getByRole("checkbox", { checked: true })).toHaveCount(
-      expected.leagues.length,
-    );
-    await this.page.keyboard.press("Escape");
-    for (const [title, rows] of [
-      ["Risers", expected.risers],
-      ["Fallers", expected.fallers],
-    ] as const) {
-      await expect(
-        this.rowHeaders(title).filter({ hasText: expected.itemsMatching }),
-      ).toHaveText(rows.map(({ item }) => new RegExp(escapeRegExp(item))));
-    }
-    await expect(
-      this.columnHeader("Risers", `Day 0–${expected.upToDay}`),
-    ).toBeVisible();
-    for (const [title, rows] of [
-      ["Risers", expected.risers],
-      ["Fallers", expected.fallers],
-    ] as const) {
-      for (const { item, change, lowVolume } of rows) {
-        await expect(await this.cell(title, item, "Change")).toHaveText(change);
-        if (lowVolume === true)
-          await expect(
-            this.row(title, item).getByText("low volume", { exact: true }),
-          ).toBeVisible();
-      }
-    }
+    await expectSharedSelection(this, expected);
   }
 
   table(title: RankingTableTitle): Locator {
@@ -364,11 +370,20 @@ export class RankingPage {
     item: string,
     column: string,
   ): Promise<Locator> {
+    return this.cellOf(title, this.row(title, item), column);
+  }
+
+  /** `cell` for a `row` already told apart from the others of its name, such as one of two variants of an item. */
+  async cellOf(
+    title: RankingTableTitle,
+    row: Locator,
+    column: string,
+  ): Promise<Locator> {
     const headers = this.table(title).getByRole("columnheader");
     await this.columnHeader(title, column).waitFor();
     const index = (await headers.allInnerTexts()).findIndex(
       (text) => text.trim() === column,
     );
-    return this.row(title, item).locator(":scope > th, :scope > td").nth(index);
+    return row.locator(":scope > th, :scope > td").nth(index);
   }
 }

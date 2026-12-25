@@ -1,5 +1,6 @@
 import { expect, type Locator } from "@playwright/test";
 
+import type { Navbar } from "./navbar.page";
 import type { RankingPage } from "./ranking.page";
 
 /** A horizontal stretch of the screen, in pixels. */
@@ -8,7 +9,11 @@ export type HorizontalBox = { readonly x: number; readonly width: number };
 /** Where the ranking screen lays out its tables, the overview beside them and the notes above them, read from their boxes. */
 export class RankingLayout {
   constructor(
-    private readonly ranking: Pick<RankingPage, "table" | "tablesColumn">,
+    private readonly ranking: Pick<
+      RankingPage,
+      "controls" | "table" | "tablesColumn"
+    >,
+    private readonly navbar: Pick<Navbar, "bar">,
   ) {}
 
   /** Where the column holding the Risers and Fallers tables spans across the screen. Reads the box once, so it needs a settle point first. */
@@ -107,5 +112,84 @@ export class RankingLayout {
       above.y + above.height,
       "the element ends above the Fallers table",
     ).toBeLessThanOrEqual(fallers.y);
+  }
+
+  /**
+   * Asserts `elements` follow one another on screen as a page is read: each one sits right of the one before it on the same
+   * row, or below it. Reads the boxes once, so it needs a settle point first.
+   */
+  async expectInReadingOrder(
+    elements: readonly { readonly name: string; readonly element: Locator }[],
+  ): Promise<void> {
+    const placed = await Promise.all(
+      elements.map(async ({ name, element }) => {
+        const box = await element.boundingBox();
+        if (box === null) throw new Error(`${name} has no box`);
+        return { name, box };
+      }),
+    );
+    for (const [index, { name, box }] of placed.slice(1).entries()) {
+      const before = placed[index];
+      const below = box.y >= before.box.y + before.box.height;
+      const rightOnTheRow =
+        box.x >= before.box.x + before.box.width &&
+        box.y + box.height > before.box.y;
+      expect(
+        below || rightOnTheRow,
+        `${name} comes right after ${before.name} on screen`,
+      ).toBe(true);
+    }
+  }
+
+  /**
+   * Asserts `right` starts where `left` has ended, on the same line of text: its middle falls within `left`'s height. Reads
+   * the boxes once, so it needs a settle point first.
+   */
+  async expectRightOnTheSameLine(left: Locator, right: Locator): Promise<void> {
+    const [before, after] = await Promise.all([
+      left.boundingBox(),
+      right.boundingBox(),
+    ]);
+    if (before === null || after === null)
+      throw new Error("One of the two elements on the line has no box");
+    expect(
+      after.x,
+      "the second element starts right of the first",
+    ).toBeGreaterThanOrEqual(before.x + before.width);
+    const middle = after.y + after.height / 2;
+    expect(
+      middle,
+      "the second element is not on a line above the first",
+    ).toBeGreaterThan(before.y);
+    expect(
+      middle,
+      "the second element is not on a line below the first",
+    ).toBeLessThan(before.y + before.height);
+  }
+
+  /**
+   * Asserts the navbar ends above where `element` starts; `name` names the element in the failure message. Reads the boxes
+   * once, so it needs a settle point first.
+   */
+  async expectUnderNavbar(element: Locator, name: string): Promise<void> {
+    const [navbar, under] = await Promise.all([
+      this.navbar.bar.boundingBox(),
+      element.boundingBox(),
+    ]);
+    if (navbar === null || under === null)
+      throw new Error(`The navbar or ${name} has no box`);
+    expect(
+      navbar.y + navbar.height,
+      `the navbar ends above ${name}`,
+    ).toBeLessThanOrEqual(under.y);
+  }
+
+  /**
+   * Asserts the ranking stands clear of the navbar: the navbar ends above the ranking controls, and the controls end above
+   * the Risers and Fallers tables. Reads the boxes once, so it needs a settle point first.
+   */
+  async expectBelowNavbar(): Promise<void> {
+    await this.expectUnderNavbar(this.ranking.controls, "the ranking controls");
+    await this.expectAboveTables(this.ranking.controls);
   }
 }

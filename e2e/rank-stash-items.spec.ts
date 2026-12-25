@@ -1,0 +1,306 @@
+import { settleStashItems, startStashPass } from "./backend/leagues";
+import { dayZeros } from "./data/day-zero";
+import { daily, known, leagueWithItems } from "./data/league";
+import { expect, test } from "./fixtures/league-store";
+import { RankingPage } from "./pages/ranking.page";
+import { StashPage } from "./pages/stash.page";
+
+test('the Stash page shows its controls, "Rank by" tabs and tables in order, lists PoE 1\'s stash types, and re-ranks the tables by Change over the Window as the trader picks another type, "Up to day" and "Rank by" tab', async ({
+  page,
+  seedLeague,
+}) => {
+  const [firstDay, secondDay] = dayZeros(2);
+  // Eight League days, so "Up to day" reaches 7.
+  const exchange = {
+    realm: "poe1",
+    listed: 1,
+    synced: 1,
+    histories: [daily([1, 1, 1, 1, 1, 1, 1, 1])],
+  } as const;
+  const leagueA = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      standing: "current",
+      start: known(firstDay),
+    }),
+  );
+  const leagueB = await seedLeague(
+    leagueWithItems({
+      ...exchange,
+      standing: "ended",
+      start: known(secondDay),
+    }),
+  );
+  const weapons = {
+    "stash-weapon-0": daily([1, 1, 1, 2, 2, 2, 2, 2]),
+    "stash-weapon-1": daily([1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5]),
+  };
+  // No two of A up to day 3, A up to day 7, B up to day 3 and B up to day 7 rank the gems alike.
+  const gemsInA = {
+    "stash-gem-0": daily([1, 1, 1, 3, 3, 3, 3, 0.5]),
+    "stash-gem-1": daily([1, 1, 1, 1.2, 1.2, 1.2, 1.2, 4]),
+    "stash-gem-2": daily([1, 1, 1, 0.4, 0.4, 0.4, 0.4, 0.8]),
+    "stash-gem-3": daily([1, 1, 1, 0.9, 0.9, 0.9, 0.9, 0.25]),
+  };
+  const gemsInB = {
+    "stash-gem-0": daily([1, 1, 1, 0.7, 0.7, 0.7, 0.7, 1.25]),
+    "stash-gem-1": daily([1, 1, 1, 1.1, 1.1, 1.1, 1.1, 0.6]),
+    "stash-gem-2": daily([1, 1, 1, 1.4, 1.4, 1.4, 1.4, 2.5]),
+    "stash-gem-3": daily([1, 1, 1, 1.6, 1.6, 1.6, 1.6, 0.95]),
+  };
+  for (const [seed, gems] of [
+    [leagueA, gemsInA],
+    [leagueB, gemsInB],
+  ] as const) {
+    await startStashPass({
+      seed,
+      itemIds: Object.keys(weapons),
+      items: Object.keys(gems).map((itemId) => ({ itemId, type: "SkillGem" })),
+    });
+    await settleStashItems({ seed, histories: weapons });
+    await settleStashItems({ seed, type: "SkillGem", histories: gems });
+  }
+  const unchanged = {
+    base: "Divine",
+    fewListingsShown: false,
+    leagues: [leagueA.name, leagueB.name],
+    itemsMatching: "stash-",
+  } as const;
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({
+    leagues: [leagueA.name, leagueB.name],
+    rankBy: leagueA.name,
+  });
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Unique Weapon",
+    upToDay: 3,
+    rankBy: leagueA.name,
+    risers: [{ item: "stash-weapon-0", change: "+100%" }],
+    fallers: [{ item: "stash-weapon-1", change: "-50%" }],
+  });
+  await stash.expectControlsThenTabsThenTables();
+
+  const types = ranking.typeSelect.getByRole("option");
+  for (const [index, type] of [
+    "Unique Weapon",
+    "Unique Armour",
+    "Unique Accessory",
+  ].entries()) {
+    await expect(types.nth(index)).toHaveText(type);
+  }
+  for (const type of ["Skill Gem", "Cluster Jewel", "Base Type"]) {
+    await expect(
+      ranking.typeSelect.getByRole("option", { name: type, exact: true }),
+    ).toBeAttached();
+  }
+  for (const type of [
+    "Currency",
+    "Fragment",
+    "Oil",
+    "Fossil",
+    "Resonator",
+    "Essence",
+    "Divination Card",
+    "Delirium Orb",
+    "Omen",
+    "Tattoo",
+    "Artifact",
+    "Allflame Ember",
+  ]) {
+    await expect(
+      ranking.typeSelect.getByRole("option", { name: type, exact: true }),
+      `the Exchange type ${type} is not a stash type`,
+    ).toHaveCount(0);
+  }
+
+  await ranking.typeSelect.selectOption({ label: "Skill Gem" });
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 3,
+    rankBy: leagueA.name,
+    risers: [
+      { item: "stash-gem-0", change: "+200%" },
+      { item: "stash-gem-1", change: "+20%" },
+    ],
+    fallers: [
+      { item: "stash-gem-2", change: "-60%" },
+      { item: "stash-gem-3", change: "-10%" },
+    ],
+  });
+
+  await ranking.upToDay.fill("7");
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 7,
+    rankBy: leagueA.name,
+    risers: [{ item: "stash-gem-1", change: "+300%" }],
+    fallers: [
+      { item: "stash-gem-3", change: "-75%" },
+      { item: "stash-gem-0", change: "-50%" },
+      { item: "stash-gem-2", change: "-20%" },
+    ],
+  });
+
+  await ranking.rankByTab(leagueB.name).click();
+
+  await stash.expectSelection({
+    ...unchanged,
+    type: "Skill Gem",
+    upToDay: 7,
+    rankBy: leagueB.name,
+    risers: [
+      { item: "stash-gem-2", change: "+150%" },
+      { item: "stash-gem-0", change: "+25%" },
+    ],
+    fallers: [
+      { item: "stash-gem-1", change: "-40%" },
+      { item: "stash-gem-3", change: "-5%" },
+    ],
+  });
+});
+
+test('both Stash tables measure items by a "Listings" column, titled as the average daily listing count over the Window, in place of Volume, and each row holds that average', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1, 1, 1, 1, 1])],
+    }),
+  );
+  // The Window ends on day 3 by default. No single day's count, sum or eight-day average equals an average over days 0 to 3.
+  const histories = {
+    "stash-riser": daily(
+      [1, 1, 1, 2, 2, 2, 2, 2],
+      [12, 30, 50, 60, 200, 200, 200, 200],
+    ),
+    "stash-faller": daily(
+      [1, 1, 1, 0.5, 0.5, 0.5, 0.5, 0.5],
+      [90, 10, 25, 17, 1, 2, 3, 4],
+    ),
+  };
+  await startStashPass({ seed: league, itemIds: Object.keys(histories) });
+  await settleStashItems({ seed: league, histories });
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  for (const [table, item, average] of [
+    ["Risers", "stash-riser", "38"],
+    ["Fallers", "stash-faller", "35.5"],
+  ] as const) {
+    await expect(
+      ranking.columnHeader(table, "Listings"),
+      `${table} says what its Listings column measures`,
+    ).toHaveAttribute("title", "Average daily listing count over the Window");
+    await expect(
+      ranking.columnHeader(table, "Volume"),
+      `${table} has no Volume column`,
+    ).toHaveCount(0);
+    await expect(
+      await ranking.cell(table, item, "Listings"),
+      `${item} is listed ${average} times a day on average over days 0 to 3`,
+    ).toHaveText(average);
+  }
+});
+
+test('"Show few listings" adds the items averaging under 10 listings a day at the rank their Change gives, each tagged "few listings" and no other item, and turning it off hides them again', async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1])],
+    }),
+  );
+  // The floor is on the average over days 0 to 3: the thin items average 9.75, over 10 on one day, and the "at-floor" ones
+  // average exactly 10, under it on two.
+  const thin = [12, 9, 9, 9];
+  const atFloor = [4, 6, 10, 20];
+  const histories = {
+    "stash-riser": daily([1, 1, 1, 2]),
+    "stash-at-floor-riser": daily([1, 1, 1, 1.5], atFloor),
+    "stash-thin-riser": daily([1, 1, 1, 4], thin),
+    "stash-faller": daily([1, 1, 1, 0.5]),
+    "stash-at-floor-faller": daily([1, 1, 1, 0.8], atFloor),
+    "stash-thin-faller": daily([1, 1, 1, 0.25], thin),
+  };
+  await startStashPass({ seed: league, itemIds: Object.keys(histories) });
+  await settleStashItems({ seed: league, histories });
+  const risers = [
+    { item: "stash-riser", change: "+100%" },
+    { item: "stash-at-floor-riser", change: "+50%" },
+  ];
+  const fallers = [
+    { item: "stash-faller", change: "-50%" },
+    { item: "stash-at-floor-faller", change: "-20%" },
+  ];
+  const fewListingsHidden = {
+    base: "Divine",
+    type: "Unique Weapon",
+    upToDay: 3,
+    fewListingsShown: false,
+    rankBy: league.name,
+    leagues: [league.name],
+    itemsMatching: "stash-",
+    risers,
+    fallers,
+  } as const;
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+
+  await stash.expectSelection(fewListingsHidden);
+
+  await stash.toggleFewListings();
+
+  await stash.expectSelection({
+    ...fewListingsHidden,
+    fewListingsShown: true,
+    risers: [
+      { item: "stash-thin-riser", change: "+300%", fewListings: true },
+      ...risers,
+    ],
+    fallers: [
+      { item: "stash-thin-faller", change: "-75%", fewListings: true },
+      ...fallers,
+    ],
+  });
+  for (const [table, item, rank] of [
+    ["Risers", "stash-thin-riser", "1"],
+    ["Risers", "stash-riser", "2"],
+    ["Fallers", "stash-thin-faller", "1"],
+    ["Fallers", "stash-faller", "2"],
+  ] as const) {
+    await expect(
+      await ranking.cell(table, item, "#"),
+      `${item} ranks ${rank} in ${table} with the thin items shown`,
+    ).toHaveText(rank);
+  }
+
+  await stash.toggleFewListings();
+
+  await stash.expectSelection(fewListingsHidden);
+});

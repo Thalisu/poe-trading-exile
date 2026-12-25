@@ -1,5 +1,7 @@
 import type { TypeEconomy } from "@/test/factories/poe-ninja";
+import type { StashTypeEconomy } from "@/test/factories/stash";
 import type { StoredHistoryRow } from "@/test/helpers/stored-rows";
+import type { StoredStashHistoryRow } from "@/test/helpers/stash-history";
 
 /**
  * The history rows a sync of `economies` should store for `types`: one per item, pair and day poe.ninja serves,
@@ -30,8 +32,44 @@ export function servedHistory(
   return [...rows.values()];
 }
 
+/**
+ * The stash history rows a sync of `stash`, one League's stash economy by type, should store: one per item and day
+ * poe.ninja serves, against `pair` (or the one it gives for a type and day), each entry's `daysAgo` counted back from
+ * the day `countedFrom`.
+ */
+export function servedStashHistory(
+  stash: Record<string, StashTypeEconomy>,
+  {
+    pair,
+    countedFrom,
+  }: {
+    pair: string | ((type: string, day: string) => string);
+    countedFrom: string;
+  },
+): StoredStashHistoryRow[] {
+  return Object.entries(stash).flatMap(([type, { histories }]) =>
+    Object.entries(histories ?? {}).flatMap(([itemId, entries]) =>
+      entries.map(({ daysAgo, value, count }) => {
+        const day = new Date(Date.parse(countedFrom) - daysAgo * 86_400_000)
+          .toISOString()
+          .slice(0, 10);
+        return {
+          type,
+          itemId,
+          pair: typeof pair === "string" ? pair : pair(type, day),
+          day,
+          rate: value,
+          listings: count,
+        };
+      }),
+    ),
+  );
+}
+
+type HistoryKey = Pick<StoredHistoryRow, "itemId" | "pair" | "day">;
+
 /** Orders history rows by item, pair and day, so stored and served rows compare regardless of read order. */
-export function byHistoryKey(a: StoredHistoryRow, b: StoredHistoryRow): number {
+export function byHistoryKey(a: HistoryKey, b: HistoryKey): number {
   return `${a.itemId}|${a.pair}|${a.day}`.localeCompare(
     `${b.itemId}|${b.pair}|${b.day}`,
   );

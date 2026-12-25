@@ -38,6 +38,8 @@ function oneLeagueScenario() {
   return { scenario, indexState, economy };
 }
 
+const retryAfterStart = Date.parse("2026-12-05T12:00:00Z");
+
 test("several answers asked for at once reach poe.ninja one at a time, each at least one second after the previous one started, and each caller gets the answer served for its URL", async () => {
   const {
     scenario,
@@ -157,8 +159,6 @@ test.each([
     });
   },
 );
-
-const retryAfterStart = Date.parse("2026-12-05T12:00:00Z");
 
 test.each([
   {

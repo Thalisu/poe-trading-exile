@@ -26,7 +26,7 @@ export const indexStateSchema = z.object({
 
 export type IndexState = z.infer<typeof indexStateSchema>;
 
-const itemIdSchema = z.string().transform((id) => id as ItemId);
+export const itemIdSchema = z.string().transform((id) => id as ItemId);
 
 export type Overview = {
   readonly corePair: CorePair;
@@ -35,7 +35,7 @@ export type Overview = {
 
 const detailsIdSchema = z.string().transform((id) => id as DetailsId);
 
-const imagePathSchema = z
+export const imagePathSchema = z
   .string()
   .refine(
     (image) =>

@@ -9,7 +9,7 @@ import type {
 } from "@/lib/economy/types";
 import {
   createPoeNinjaClient,
-  PoeNinjaError,
+  isMissing,
   type Conditional,
   type Fetch,
 } from "@/lib/poe-ninja/client";
@@ -66,14 +66,6 @@ function dayZeroOf(
       if (earliest === undefined || day < earliest) earliest = day;
   }
   return earliest;
-}
-
-function isMissing(error: unknown): boolean {
-  return (
-    error instanceof PoeNinjaError &&
-    error.failure.kind === "http" &&
-    error.failure.status === 404
-  );
 }
 
 /**

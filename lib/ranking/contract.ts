@@ -90,7 +90,7 @@ export type ItemStart =
   | { readonly kind: "day-zero" }
   | { readonly kind: "late"; readonly first: LeagueDay };
 
-export type VolumeMark = { readonly kind: "normal" } | { readonly kind: "low" };
+export type FloorMark = { readonly kind: "normal" } | { readonly kind: "low" };
 
 export type RankChip =
   | {
@@ -98,28 +98,22 @@ export type RankChip =
       readonly league: LeagueName;
       readonly rank: Rank;
       readonly table: Table;
-      readonly mark: VolumeMark;
+      readonly mark: FloorMark;
     }
   | { readonly kind: "under-floor"; readonly league: LeagueName }
   | { readonly kind: "not-traded"; readonly league: LeagueName }
   | { readonly kind: "base-unsynced"; readonly league: LeagueName };
 
-export type Standing =
+export type StandingOf<Mark extends FloorMark> =
   | {
       readonly kind: "ranked";
       readonly rank: Rank;
       readonly table: Table;
-      readonly mark: VolumeMark;
+      readonly mark: Mark;
     }
   | { readonly kind: "under-floor" };
 
-export type LeagueFacts = {
-  readonly first: { readonly day: LeagueDay; readonly rate: Rate };
-  readonly last: { readonly day: LeagueDay; readonly rate: Rate };
-  readonly change: Change;
-  readonly standing: Standing;
-  readonly volume: Volume;
-};
+export type Standing = StandingOf<FloorMark>;
 
 /** An item as the screen names and draws it; `image` is null for an item stored before the store kept images. */
 export type RankedItem = {
@@ -128,23 +122,43 @@ export type RankedItem = {
   readonly image: ImagePath | null;
 };
 
-export type RankedRow = {
-  readonly item: RankedItem;
-  readonly rank: Rank;
-  readonly change: Change;
-  readonly volume: Volume;
-  readonly series: readonly SeriesPoint[];
-  readonly start: ItemStart;
-  readonly mark: VolumeMark;
-  readonly chips: readonly RankChip[];
+/** What one ranking is about: its type, the items it ranks and what each row carries beside the shared fields. */
+export type Market = {
+  readonly type: string;
+  readonly item: {
+    readonly itemId: string;
+    readonly name: string;
+    readonly image: ImagePath | null;
+  };
+  readonly row: object;
+  readonly facts: { readonly standing: Standing };
 };
 
-export type RankingAnswer =
+export type ExchangeMarket = {
+  readonly type: EconomyType;
+  readonly item: RankedItem;
+  readonly row: { readonly volume: Volume };
+  readonly facts: { readonly standing: Standing; readonly volume: Volume };
+};
+
+export type RankedRowOf<M extends Market> = {
+  readonly item: M["item"];
+  readonly rank: Rank;
+  readonly change: Change;
+  readonly series: readonly SeriesPoint[];
+  readonly start: ItemStart;
+  readonly mark: FloorMark;
+  readonly chips: readonly RankChip[];
+} & M["row"];
+
+export type RankedRow = RankedRowOf<ExchangeMarket>;
+
+export type RankingAnswerOf<M extends Market> =
   | { readonly kind: "nothing-selected" }
   | {
       readonly kind: "none-synced";
       readonly league: LeagueName;
-      readonly type: EconomyType;
+      readonly type: M["type"];
     }
   | {
       readonly kind: "base-unsynced";
@@ -154,9 +168,11 @@ export type RankingAnswer =
   | {
       readonly kind: "ranked";
       readonly leagues: readonly [LeagueReach, ...LeagueReach[]];
-      readonly risers: readonly RankedRow[];
-      readonly fallers: readonly RankedRow[];
+      readonly risers: readonly RankedRowOf<M>[];
+      readonly fallers: readonly RankedRowOf<M>[];
     };
+
+export type RankingAnswer = RankingAnswerOf<ExchangeMarket>;
 
 /** Rate over the rate at the item's first data point inside the Window, times 100: 100 at that point. */
 export type Index = Brand<number, "Index">;
@@ -170,7 +186,15 @@ export type ComparedPoint =
       readonly index: Index;
     };
 
-export type LeagueComparison =
+export type LeagueFactsOf<M extends Market> = {
+  readonly first: { readonly day: LeagueDay; readonly rate: Rate };
+  readonly last: { readonly day: LeagueDay; readonly rate: Rate };
+  readonly change: Change;
+} & M["facts"];
+
+export type LeagueFacts = LeagueFactsOf<ExchangeMarket>;
+
+export type LeagueComparisonOf<M extends Market> =
   | {
       readonly kind: "traded";
       readonly league: LeagueName;
@@ -178,7 +202,7 @@ export type LeagueComparison =
       readonly start: ItemStart;
       readonly reach: Exclude<Reach, { readonly kind: "unstarted" }>;
       readonly series: readonly ComparedPoint[];
-      readonly facts: LeagueFacts;
+      readonly facts: LeagueFactsOf<M>;
     }
   | {
       readonly kind: "not-traded";
@@ -189,6 +213,8 @@ export type LeagueComparison =
   | { readonly kind: "base-unsynced"; readonly league: LeagueName }
   | { readonly kind: "not-started"; readonly league: LeagueName };
 
+export type LeagueComparison = LeagueComparisonOf<ExchangeMarket>;
+
 export type Verdict =
   | { readonly kind: "only"; readonly league: LeagueName }
   | {
@@ -198,7 +224,7 @@ export type Verdict =
       readonly of: number;
     };
 
-export type ComparisonAnswer =
+export type ComparisonAnswerOf<M extends Market> =
   | { readonly kind: "nothing-selected" }
   | {
       readonly kind: "base-unsynced";
@@ -208,7 +234,12 @@ export type ComparisonAnswer =
   | { readonly kind: "not-ranked"; readonly league: LeagueName }
   | {
       readonly kind: "compared";
-      readonly item: RankedItem;
-      readonly leagues: readonly [LeagueComparison, ...LeagueComparison[]];
+      readonly item: M["item"];
+      readonly leagues: readonly [
+        LeagueComparisonOf<M>,
+        ...LeagueComparisonOf<M>[],
+      ];
       readonly verdict: Verdict;
     };
+
+export type ComparisonAnswer = ComparisonAnswerOf<ExchangeMarket>;

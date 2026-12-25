@@ -3,6 +3,8 @@ import {
   markItemSynced,
   realmLeagueNames,
   recordRealmListing,
+  settleStashItems,
+  startStashPass,
 } from "./backend/leagues";
 import { dayZeros } from "./data/day-zero";
 import {
@@ -13,21 +15,20 @@ import {
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { CardsPage } from "./pages/cards.page";
+import { Navbar } from "./pages/navbar.page";
 import { RankingPage } from "./pages/ranking.page";
 
 // The flows here share the local database's Realms; running them in order keeps one flow's seed out of another's answer.
 test.describe.configure({ mode: "default" });
 
-test("a first open with no League synced for the Realm says the first sync is on its way in place of the tables", async ({
+test("a first open with no League synced for the Realm says the first sync starts within 8 hours in place of the tables, under a navbar that still opens the Cards page and the other Realm", async ({
   page,
   withEmptyRealm,
 }) => {
   const ranking = new RankingPage(page);
-  const nothingSynced = page
-    .getByText("No leagues synced yet. The first sync starts within 4 hours.", {
-      exact: true,
-    })
-    .filter({ visible: true });
+  const navbar = new Navbar(page);
+  const cards = new CardsPage(page);
 
   // The ranking flows seed poe1 too, so it is emptied only once their seeds are gone, and stays closed to new seeds while the page renders.
   await withEmptyRealm("poe1", async () => {
@@ -42,7 +43,35 @@ test("a first open with no League synced for the Realm says the first sync is on
     await expect(ranking.controls).toBeVisible();
     await expect(ranking.table("Risers")).toHaveCount(0);
     await expect(ranking.table("Fallers")).toHaveCount(0);
-    await expect(nothingSynced).toBeVisible();
+    await expect(ranking.noLeagueSynced).toBeVisible();
+    await ranking.layout.expectUnderNavbar(
+      ranking.noLeagueSynced,
+      "the note that no League is synced",
+    );
+
+    await navbar.pageLink("Cards").click();
+    await expect(page).toHaveURL((url) => url.pathname === "/poe1/cards");
+    await expect(
+      cards.heading,
+      "the Cards link opens the Cards page with no League synced",
+    ).toBeVisible();
+    await navbar.expectCurrentPage("Cards");
+
+    await navbar.pageLink("Exchange").click();
+    await expect(
+      ranking.noLeagueSynced,
+      "the Exchange link opens the empty Exchange page again",
+    ).toBeVisible();
+    await navbar.expectCurrentPage("Exchange");
+
+    // Other flows seed PoE 2 meanwhile, so only its address and the navbar are this flow's to read.
+    await navbar.realm("PoE 2").click();
+    await expect(
+      page,
+      "the Realm switch opens PoE 2 from the empty Exchange page",
+    ).toHaveURL((url) => url.pathname === "/poe2");
+    await navbar.expectRealmSelected("PoE 2");
+    await navbar.expectCurrentPage("Exchange");
   });
 });
 
@@ -62,11 +91,7 @@ test("a League still filling shows its items synced on its tab and in the League
     histories: oneRiserOneFaller,
   });
   await withSoleLeagues([fillingSeed], "filling", async ([filling]) => {
-    const incomplete = page
-      .getByText(`Ranking incomplete: ${filling.name} is still syncing.`, {
-        exact: true,
-      })
-      .filter({ visible: true });
+    const incomplete = ranking.stillSyncingNote(filling.name);
 
     await ranking.goto();
 
@@ -95,6 +120,58 @@ test("a League still filling shows its items synced on its tab and in the League
       "3/5 items synced",
       { timeout: 20_000 },
     );
+  });
+});
+
+test("a Stash pass under way beside a League's Exchange items leaves the items synced on its tab and in the Leagues picker counting Exchange items only, and Stash items stored while the page is open neither move that count nor bring the new-data notice", async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const ranking = new RankingPage(page);
+  // Up to two poll periods pass on top of the page load.
+  test.setTimeout(60_000);
+  const [dayZero] = dayZeros(1);
+  // Two days past the Exchange history, so the Stash holds the League's newest day.
+  const stashHistory = daily([1, 1.1, 1.2, 1.3, 1.4, 1.5]);
+
+  const fillingSeed = leagueWithItems({
+    realm: "poe1",
+    standing: "current",
+    listed: 5,
+    synced: 2,
+    start: known(dayZero),
+    histories: oneRiserOneFaller,
+    dataChangedAt: new Date(Date.now() - 60 * 60_000),
+  });
+  await withSoleLeagues([fillingSeed], "filling", async ([filling]) => {
+    await startStashPass({
+      seed: filling,
+      itemIds: Array.from({ length: 6 }, (_, index) => `stash-${index}`),
+    });
+    await settleStashItems({
+      seed: filling,
+      histories: { "stash-0": stashHistory },
+    });
+
+    await ranking.goto();
+
+    const tabSync = ranking.rankByTabSync(filling.name);
+    const pickerEntry = (await ranking.openLeagues()).getByRole("checkbox", {
+      name: filling.name,
+      exact: true,
+    });
+    await expect(tabSync).toHaveText("2/5 items synced");
+    await expect(pickerEntry).toHaveAccessibleDescription("2/5 items synced");
+
+    await settleStashItems({
+      seed: filling,
+      histories: { "stash-1": stashHistory, "stash-2": stashHistory },
+    });
+    await ranking.waitForSyncPollApplied();
+
+    await expect(ranking.newDataNotice).toHaveCount(0);
+    await expect(tabSync).toHaveText("2/5 items synced");
+    await expect(pickerEntry).toHaveAccessibleDescription("2/5 items synced");
   });
 });
 
@@ -171,6 +248,10 @@ test("a sync cut short leaves the captured items ranked and the tab at its last 
         await expect(ranking.table("Risers")).toHaveCount(0);
         await expect(ranking.table("Fallers")).toHaveCount(0);
         await expect(waitingNote).toBeVisible();
+        await ranking.layout.expectUnderNavbar(
+          waitingNote,
+          `the note that ${waiting.name} waits for its first day`,
+        );
       });
     }
   });
@@ -252,6 +333,7 @@ test('a PoE 2 League poe.ninja no longer lists stays in the Leagues picker under
   withSoleLeagues,
 }) => {
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
   const anHour = 60 * 60 * 1000;
   const [stillListedDay, droppedDay] = dayZeros(2);
   const listing = [
@@ -281,7 +363,7 @@ test('a PoE 2 League poe.ninja no longer lists stays in the Leagues picker under
     await recordRealmListing({ realm: "poe2", current: [stillListed.name] });
 
     await ranking.goto();
-    await ranking.segment("Realm", "PoE 2").click();
+    await navbar.realm("PoE 2").click();
     await expect(ranking.rankByTab(stillListed.name)).toHaveAttribute(
       "aria-selected",
       "true",

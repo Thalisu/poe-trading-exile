@@ -1,6 +1,10 @@
+import { z } from "zod";
+
 export type Brand<T, B extends string> = T & { readonly __brand: B };
 
-export type Realm = "poe1" | "poe2";
+export const realmSchema = z.enum(["poe1", "poe2"]);
+
+export type Realm = z.infer<typeof realmSchema>;
 
 export type LeagueName = Brand<string, "LeagueName">;
 
@@ -49,10 +53,42 @@ export type OverviewItem = {
   readonly image: ImagePath | null;
 };
 
+/** The id poe.ninja asks one Stash item's history by; not an ItemId. */
+export type StashItemId = Brand<string, "StashItemId">;
+
+/** What sets one price apart from another of the same name, as one label, e.g. "6 links". */
+export type StashVariant = Brand<string, "StashVariant">;
+
+export type StashItem = {
+  readonly itemId: StashItemId;
+  readonly name: string;
+  /** Null when poe.ninja prices the item as one. */
+  readonly variant: StashVariant | null;
+  /** Null when poe.ninja's overview lists the item without an image. */
+  readonly image: ImagePath | null;
+};
+
+export type StashOverview = {
+  /** The currency the type's latest prices are in; null when poe.ninja names none, which it does only for a type it lists nothing for. */
+  readonly pricedIn: ItemId | null;
+  readonly items: readonly StashItem[];
+};
+
 export type HistoryPoint = {
   readonly day: IsoDay;
   readonly rate: Rate;
   readonly volume: Volume;
+};
+
+/** How many listings poe.ninja priced the item from on one day; never a Volume. */
+export type ListingCount = Brand<number, "ListingCount">;
+
+/** A Stash item's average daily listing count over a Window; never a Volume, and not one day's ListingCount. */
+export type AverageListings = Brand<number, "AverageListings">;
+
+/** One day of a Stash item, its rate in the currency poe.ninja priced it in that day, which the history itself does not name. */
+export type StashPoint = Pick<HistoryPoint, "day" | "rate"> & {
+  readonly listings: ListingCount;
 };
 
 export type PairHistory = {
@@ -77,4 +113,14 @@ export function volume(value: number): Volume {
     throw new RangeError(`Volume must be finite and >= 0, got ${value}`);
   }
   return value as Volume;
+}
+
+/** Brands an average daily listing count; throws a RangeError unless it is finite and >= 0. */
+export function averageListings(value: number): AverageListings {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(
+      `Average listings must be finite and >= 0, got ${value}`,
+    );
+  }
+  return value as AverageListings;
 }

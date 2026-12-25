@@ -1,6 +1,7 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
 import type { RankChip as Chip, Reach } from "@/lib/ranking/contract";
 import { baseUnsyncedNote } from "./format";
+import { MARKET_COPY, type PageSelection } from "./market";
 import "./rank-chip.css";
 
 function tierOf(rank: number): "top" | "near" | "far" {
@@ -16,18 +17,23 @@ export function reachLabel(reach: Reach | undefined): string | null {
 
 /** The item's standing in another selected League: "▲3" third among its risers, "▼12" twelfth among its fallers, "–" unranked there. */
 export function RankChip(props: {
+  market: PageSelection["market"];
   chip: Chip;
   reach: Reach | undefined;
   base: BaseCurrency;
 }) {
   const { chip } = props;
+  const copy = MARKET_COPY[props.market];
   const capped = reachLabel(props.reach);
   const reach =
     capped === null ? null : <span className="chip-reach">{capped}</span>;
   switch (chip.kind) {
     case "not-traded":
       return (
-        <span className="chip chip-none" title={`Not traded in ${chip.league}`}>
+        <span
+          className="chip chip-none"
+          title={`${copy.absent} in ${chip.league}`}
+        >
           –{reach}
         </span>
       );
@@ -35,7 +41,7 @@ export function RankChip(props: {
       return (
         <span
           className="chip chip-none"
-          title={`Under the volume floor in ${chip.league}`}
+          title={`${copy.underFloor} in ${chip.league}`}
         >
           –{reach}
         </span>

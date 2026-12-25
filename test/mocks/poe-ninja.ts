@@ -20,10 +20,13 @@ export type FakePoeNinja = {
   requests: ServedRequest[];
 };
 
-function json(body: unknown): Response {
+function json(
+  body: unknown,
+  headers: Readonly<Record<string, string>> = {},
+): Response {
   return new Response(JSON.stringify(body), {
     status: 200,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...headers },
   });
 }
 
@@ -51,6 +54,27 @@ export function cutDetailsRequest({
       url.searchParams.get("league") === league &&
       url.searchParams.get("type") === type &&
       url.searchParams.get("id") === detailsId,
+    status: 403,
+    times: 1,
+  };
+}
+
+/** Cuts `league`'s Stash pass once with a 403 on the history request of `itemId` in the stash `type`: an error the client does not retry. */
+export function cutStashHistoryRequest({
+  league,
+  type,
+  itemId,
+}: {
+  league: string;
+  type: string;
+  itemId: string;
+}): Interruption {
+  return {
+    matches: (url) =>
+      url.pathname.endsWith("/stash/current/item/history") &&
+      url.searchParams.get("league") === league &&
+      url.searchParams.get("type") === type &&
+      url.searchParams.get("id") === itemId,
     status: 403,
     times: 1,
   };
@@ -139,12 +163,14 @@ function notFound(): Response {
  * Stands in for poe.ninja's HTTP API, answering from `scenario` by URL.
  * Any URL the scenario does not cover answers 404 so a stray request shows.
  * With `etags`, each 200 answer carries `etagFor(url)`, and a request whose `If-None-Match` matches it answers 304 with no body.
+ * A stash history answers with a `Date` of the clock's now and no `Age`, as an uncached answer; `stashHistoryHeaders` overrides either.
  */
 export function fakePoeNinjaFetch(args: {
   scenario: PoeNinjaScenario;
   clock: FakeClock;
   interruptions?: readonly Interruption[];
   etags?: boolean;
+  stashHistoryHeaders?: { readonly date?: string; readonly age?: string };
 }): FakePoeNinja {
   const requests: ServedRequest[] = [];
   let inFlight = 0;
@@ -194,6 +220,32 @@ export function fakePoeNinjaFetch(args: {
 
     const league = url.searchParams.get("league");
     const type = url.searchParams.get("type");
+    if (route === "economy/stash/current/item/overview") {
+      const stash =
+        league !== null && type !== null
+          ? realm.stash?.[league]?.[type]
+          : undefined;
+      return stash ? json(stash.overview) : notFound();
+    }
+    if (route === "economy/stash/current/item/history") {
+      const history =
+        league !== null && type !== null
+          ? realm.stash?.[league]?.[type]?.histories?.[
+              url.searchParams.get("id") ?? ""
+            ]
+          : undefined;
+      return history
+        ? json(history, {
+            date:
+              args.stashHistoryHeaders?.date ??
+              new Date(args.clock.now()).toUTCString(),
+            ...(args.stashHistoryHeaders?.age === undefined
+              ? {}
+              : { age: args.stashHistoryHeaders.age }),
+          })
+        : notFound();
+    }
+
     const economy =
       league !== null && type !== null
         ? realm.economies[league]?.[type]
@@ -223,4 +275,17 @@ export function fakePoeNinjaFetch(args: {
   };
 
   return { fetch, requests };
+}
+
+/** `cut` and every stash history request after it, so the run it cuts stores nothing from there on. */
+export function cutOff(cut: Interruption): Interruption {
+  let reached = false;
+  return {
+    ...cut,
+    matches: (url) => {
+      reached ||= cut.matches(url);
+      return reached && url.pathname.endsWith("/stash/current/item/history");
+    },
+    times: Number.POSITIVE_INFINITY,
+  };
 }

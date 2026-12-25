@@ -9,9 +9,10 @@ const dataVersionSchema = z
   .min(1)
   .transform((version) => version as DataVersion);
 
-/** The query of a sync status poll: the Realm and the version the page shows. */
+/** The query of a sync status poll: the Realm, the market the page ranks and the version the page shows. */
 export const syncStatusQuerySchema = z.object({
   realm: z.enum(["poe1", "poe2"]),
+  market: z.enum(["exchange", "stash"]),
   shown: dataVersionSchema,
 });
 export type SyncStatusQuery = z.infer<typeof syncStatusQuerySchema>;
@@ -28,6 +29,20 @@ const leagueItemsSchema = z.discriminatedUnion("kind", [
 
 /** How far a League's listed items have their history captured. */
 export type LeagueItems = z.infer<typeof leagueItemsSchema>;
+
+const stashProgressSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("unread") }),
+  z.object({
+    kind: z.literal("filling"),
+    done: z.number().int().nonnegative(),
+    total: z.number().int().positive(),
+  }),
+  /** `ms` counts since the last full pass ended. */
+  z.object({ kind: z.literal("synced"), ms: z.number().nonnegative() }),
+]);
+
+/** How far a League's Stash is captured. */
+export type StashItems = z.infer<typeof stashProgressSchema>;
 
 const historyStartSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("waiting-for-day-zero") }),
@@ -49,6 +64,7 @@ const leagueStatusSchema = z.object({
   league: z.string().transform((name) => name as LeagueName),
   standing: z.enum(["current", "ended"]),
   items: leagueItemsSchema,
+  stash: stashProgressSchema,
   history: historyStartSchema,
   age: dataAgeSchema,
 });
@@ -79,6 +95,10 @@ export type Leagues = SyncStatusAnswer["leagues"];
 export type LeagueStatus = z.infer<typeof leagueStatusSchema>;
 
 /** The path of the sync status route for a poll; must match `app/api/sync-status/route.ts`. */
-export function syncStatusPath({ realm, shown }: SyncStatusQuery): string {
-  return `/api/sync-status?${new URLSearchParams({ realm, shown }).toString()}`;
+export function syncStatusPath({
+  realm,
+  market,
+  shown,
+}: SyncStatusQuery): string {
+  return `/api/sync-status?${new URLSearchParams({ realm, market, shown }).toString()}`;
 }

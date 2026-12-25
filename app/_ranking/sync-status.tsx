@@ -13,11 +13,15 @@ import type { LeagueName, Realm } from "@/lib/economy/types";
 import {
   syncStatusAnswerSchema,
   syncStatusPath,
+  type DataAge,
   type DataVersion,
   type LeagueStatus,
+  type LeagueItems,
   type Leagues,
   type NewerData,
+  type StashItems,
 } from "@/lib/sync-status/contract";
+import { ageOn, itemsOn, type PageSelection } from "./market";
 import "./sync-status.css";
 
 /** How often the page asks the store how far each League got; the worker writes about one item a second while it runs. */
@@ -25,7 +29,10 @@ const POLL_MS = 10_000;
 
 type Polled = { readonly leagues: Leagues; readonly newerData: NewerData };
 
-const SyncStatusContext = createContext<Polled>({
+const SyncStatusContext = createContext<
+  Polled & { readonly market: PageSelection["market"] }
+>({
+  market: "exchange",
   leagues: { kind: "none" },
   newerData: { kind: "none" },
 });
@@ -35,12 +42,13 @@ const SyncStatusContext = createContext<Polled>({
  * never touches the tables: it only learns that newer data exists, and the tables re-rank when the actor asks for it.
  */
 export function SyncStatusProvider(props: {
+  market: PageSelection["market"];
   realm: Realm;
   shown: DataVersion;
   leagues: Leagues;
   children: ReactNode;
 }) {
-  const { realm, shown, leagues, children } = props;
+  const { market, realm, shown, leagues, children } = props;
   const [polled, setPolled] = useState<Polled>({
     leagues,
     newerData: { kind: "none" },
@@ -62,7 +70,7 @@ export function SyncStatusProvider(props: {
       controller?.abort();
       controller = new AbortController();
       try {
-        const response = await fetch(syncStatusPath({ realm, shown }), {
+        const response = await fetch(syncStatusPath({ realm, market, shown }), {
           cache: "no-store",
           signal: controller.signal,
         });
@@ -80,17 +88,34 @@ export function SyncStatusProvider(props: {
       document.removeEventListener("visibilitychange", poll);
       controller?.abort();
     };
-  }, [realm, shown]);
+  }, [realm, market, shown]);
 
-  return <SyncStatusContext value={polled}>{children}</SyncStatusContext>;
+  return (
+    <SyncStatusContext value={{ ...polled, market }}>
+      {children}
+    </SyncStatusContext>
+  );
 }
 
-/** The latest polled status of `league`, or undefined when the store does not list it. */
-export function useLeagueStatus(league: LeagueName): LeagueStatus | undefined {
-  const { leagues } = use(SyncStatusContext);
-  return leagues.kind === "some"
-    ? leagues.leagues.find((entry) => entry.league === league)
-    : undefined;
+type PageLeagueStatus = Pick<LeagueStatus, "standing"> & {
+  readonly items: LeagueItems | StashItems;
+  readonly age: DataAge;
+};
+
+/** The latest polled status of `league` for what this page ranks, or undefined when the store does not list it. */
+export function useLeagueStatus(
+  league: LeagueName,
+): PageLeagueStatus | undefined {
+  const { leagues, market } = use(SyncStatusContext);
+  if (leagues.kind === "none") return undefined;
+  const status = leagues.leagues.find((entry) => entry.league === league);
+  return (
+    status && {
+      standing: status.standing,
+      items: itemsOn(market, status),
+      age: ageOn(market, status),
+    }
+  );
 }
 
 /**

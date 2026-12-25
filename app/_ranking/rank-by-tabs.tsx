@@ -3,8 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 import { useId, type KeyboardEvent } from "react";
 import type { LeagueName } from "@/lib/economy/types";
-import { selectionHref } from "@/lib/ranking/address";
-import type { LeagueReach, RankingSelection } from "@/lib/ranking/contract";
+import type { LeagueReach } from "@/lib/ranking/contract";
 import { ageLabel, progressLabel } from "./format";
 import { reachLabel } from "./rank-chip";
 import { useLeagueStatus } from "./sync-status";
@@ -51,14 +50,20 @@ function useSyncLabel(league: LeagueName): string | null {
   );
 }
 
+/** A League the tables can be ranked by, and the address that ranks them by it. */
+export type RankByTabLink = {
+  readonly league: LeagueName;
+  readonly href: string;
+};
+
 /** A League's tab; its sync label describes the tab without joining its name, which stays the League and its reach. */
 function RankByTab(props: {
-  selection: RankingSelection;
-  league: LeagueName;
+  tab: RankByTabLink;
   capped: string | null;
   active: boolean;
 }) {
-  const { selection, league, capped, active } = props;
+  const { capped, active } = props;
+  const { league, href } = props.tab;
   const sync = useSyncLabel(league);
   const syncId = useId();
   return (
@@ -70,7 +75,7 @@ function RankByTab(props: {
       aria-describedby={sync === null ? undefined : syncId}
       tabIndex={active ? 0 : -1}
       className="tab"
-      href={selectionHref({ selection, change: { kind: "rank-by", league } })}
+      href={href}
       scroll={false}
     >
       <span>{league}</span>
@@ -87,12 +92,11 @@ function RankByTab(props: {
 
 /** One tab per selected League, in the order the controls list them; a League ranked short of the Window reads "day {last} of {N}". */
 export function RankByTabs(props: {
-  selection: RankingSelection;
-  leagues: readonly LeagueName[];
+  tabs: readonly RankByTabLink[];
   reaches: readonly LeagueReach[];
   rankBy: LeagueName;
 }) {
-  const { selection, leagues, reaches, rankBy } = props;
+  const { tabs, reaches, rankBy } = props;
   return (
     <div className="tabs-row">
       <span className="tabs-label" id="rank-by-label">
@@ -104,15 +108,14 @@ export function RankByTabs(props: {
         aria-labelledby="rank-by-label"
         onKeyDown={moveFocus}
       >
-        {leagues.map((league) => (
+        {tabs.map((tab) => (
           <RankByTab
-            key={league}
-            selection={selection}
-            league={league}
+            key={tab.league}
+            tab={tab}
             capped={reachLabel(
-              reaches.find((entry) => entry.league === league)?.reach,
+              reaches.find((entry) => entry.league === tab.league)?.reach,
             )}
-            active={league === rankBy}
+            active={tab.league === rankBy}
           />
         ))}
       </div>

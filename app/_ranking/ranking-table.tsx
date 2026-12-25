@@ -1,10 +1,18 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { ItemId, LeagueName } from "@/lib/economy/types";
-import type { LeagueReach, RankedRow, Table } from "@/lib/ranking/contract";
-import { BASE_LABELS, formatChange, formatVolume } from "./format";
+import type { LeagueName } from "@/lib/economy/types";
+import type { LeagueReach, Table } from "@/lib/ranking/contract";
+import { BASE_LABELS, formatChange, formatAmount, noDataHint } from "./format";
 import { ItemIcon } from "./item-icon";
+import {
+  MARKET_COPY,
+  itemLabel,
+  type AnyItemId,
+  type AnyRow,
+  type PageSelection,
+} from "./market";
 import { RankChip } from "./rank-chip";
 import { Sparkline } from "./sparkline";
+import { VariantTag } from "./variant-tag";
 import "./change.css";
 import "./ranking-table.css";
 
@@ -14,18 +22,21 @@ const TITLES: { readonly [T in Table]: string } = {
 };
 
 export function RankingTable(props: {
+  market: PageSelection["market"];
   table: Table;
-  rows: readonly RankedRow[];
+  rows: readonly AnyRow[];
   upTo: number;
   others: readonly LeagueName[];
   reaches: readonly LeagueReach[];
   base: BaseCurrency;
   /** The row the overview panel compares, highlighted; none while the panel is closed. */
-  selected: ItemId | undefined;
+  selected: AnyItemId | undefined;
   /** The one row Tab reaches across both tables; arrow keys move from there. */
-  tabStop: ItemId | undefined;
+  tabStop: AnyItemId | undefined;
 }) {
-  const { table, rows, upTo, others, reaches, base, selected, tabStop } = props;
+  const { market, table, rows, upTo, others } = props;
+  const { reaches, base, selected, tabStop } = props;
+  const copy = MARKET_COPY[market];
   const reachOf = (league: LeagueName) =>
     reaches.find((entry) => entry.league === league)?.reach;
   const titleId = `${table}-title`;
@@ -54,12 +65,8 @@ export function RankingTable(props: {
               >
                 Change
               </th>
-              <th
-                scope="col"
-                className="col-volume"
-                title="Average daily volume over the Window"
-              >
-                Volume
+              <th scope="col" className="col-amount" title={copy.amountHint}>
+                {copy.amount}
               </th>
               <th
                 scope="col"
@@ -94,20 +101,18 @@ export function RankingTable(props: {
                   <span className="item">
                     <ItemIcon name={row.item.name} image={row.item.image} />
                     <span className="item-name">{row.item.name}</span>
+                    <VariantTag item={row.item} />
                     {row.start.kind === "late" ? (
                       <span
                         className="tag tag-late"
-                        title={`No data from day 0 to day ${row.start.first - 1}`}
+                        title={noDataHint(row.start.first)}
                       >
                         from day {row.start.first}
                       </span>
                     ) : null}
                     {row.mark.kind === "low" ? (
-                      <span
-                        className="tag tag-low"
-                        title="Traded under the volume floor over the Window"
-                      >
-                        low volume
+                      <span className="tag tag-low" title={copy.lowHint}>
+                        {copy.low}
                       </span>
                     ) : null}
                   </span>
@@ -115,18 +120,21 @@ export function RankingTable(props: {
                 <td className={`col-change num change-${table}`}>
                   {formatChange(row.change)}
                 </td>
-                <td className="col-volume num">{formatVolume(row.volume)}</td>
+                <td className="col-amount num">
+                  {formatAmount("listings" in row ? row.listings : row.volume)}
+                </td>
                 <td className="col-spark">
                   <Sparkline
                     series={row.series}
                     upTo={upTo}
                     table={table}
-                    label={`${row.item.name} rate, day ${row.start.kind === "late" ? row.start.first : 0} to ${upTo}`}
+                    label={`${itemLabel(row.item)} rate, day ${row.start.kind === "late" ? row.start.first : 0} to ${upTo}`}
                   />
                 </td>
                 {row.chips.map((chip) => (
                   <td key={chip.league} className="col-chip">
                     <RankChip
+                      market={market}
                       chip={chip}
                       reach={reachOf(chip.league)}
                       base={base}

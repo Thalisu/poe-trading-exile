@@ -1,7 +1,11 @@
 import type { BaseCurrency } from "@/lib/economy/conversion";
-import type { EconomyType } from "@/lib/economy/realms";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
 import type { LeagueName, Realm } from "@/lib/economy/types";
-import type { DataAge, LeagueItems } from "@/lib/sync-status/contract";
+import type {
+  DataAge,
+  LeagueItems,
+  StashItems,
+} from "@/lib/sync-status/contract";
 
 /** The Leagues picker's popover, which the empty ranking opens as well as the controls bar. */
 export const LEAGUE_PICKER_ID = "league-picker";
@@ -26,8 +30,15 @@ export function baseUnsyncedNote(
 }
 
 /** A type as poe.ninja names it, spaced into words: "DivinationCard" reads "Divination Card". */
-export function typeLabel(type: EconomyType): string {
+export function typeLabel(type: EconomyType | StashType): string {
   return type.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+/** "No data from day 0 to day 4": the days an item first seen on `first` has nothing for; one day alone is named by itself. */
+export function noDataHint(first: number): string {
+  return first === 1
+    ? "No data on day 0"
+    : `No data from day 0 to day ${first - 1}`;
 }
 
 const percent = new Intl.NumberFormat("en-US", {
@@ -51,8 +62,9 @@ const compact = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-export function formatVolume(volume: number): string {
-  return compact.format(volume);
+/** A Volume or a listing count: "9.5", "1.2K". */
+export function formatAmount(amount: number): string {
+  return compact.format(amount);
 }
 
 const rate = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 4 });
@@ -63,7 +75,7 @@ export function formatRate(value: number): string {
 }
 
 /** "{done}/{total} items synced" for a League still filling; nothing once every item is synced or before any is found. */
-export function progressLabel(items: LeagueItems): string | null {
+export function progressLabel(items: LeagueItems | StashItems): string | null {
   return items.kind === "filling"
     ? `${items.done}/${items.total} items synced`
     : null;

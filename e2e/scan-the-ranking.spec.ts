@@ -1,13 +1,15 @@
 import { dayZeros } from "./data/day-zero";
 import {
   daily,
+  fourItemsInThreeLeagues,
   known,
   leagueWithItems,
   oneRiserOneFaller,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
 import { servePoeCdnArtwork } from "./fixtures/poe-cdn-artwork";
-import { RankingPage } from "./pages/ranking.page";
+import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
+import { Navbar } from "./pages/navbar.page";
 
 test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previous leagues up to day 3 without low volume, ranked by the current league in Risers beside Fallers, nothing selected", async ({
   page,
@@ -40,6 +42,7 @@ test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previ
     }),
   ] as const;
   const ranking = new RankingPage(page);
+  const navbar = new Navbar(page);
 
   await withSoleLeagues(
     seeds,
@@ -47,7 +50,7 @@ test("a fresh visit opens on PoE 1 in Divine for Currency, the current and previ
     async ([current, previous, older]) => {
       await ranking.goto();
 
-      await expect(ranking.segment("Realm", "PoE 1")).toBeChecked();
+      await expect(navbar.realm("PoE 1")).toBeChecked();
       await expect(ranking.segment("Base currency", "Divine")).toBeChecked();
       await expect(ranking.typeSelect).toHaveValue("Currency");
       await expect(ranking.upToDay).toHaveValue("3");
@@ -215,11 +218,7 @@ test("a PoE 2 item whose artwork poe.ninja lists on its asset host shows it from
   const ranking = new RankingPage(page);
   await servePoeCdnArtwork(page);
 
-  await ranking.goto({
-    realm: "poe2",
-    leagues: [league.name],
-    rankBy: league.name,
-  });
+  await ranking.goto({ leagues: [league.name], rankBy: league.name }, "/poe2");
 
   const riserArtwork = ranking.itemArtwork(
     ranking.row("Risers", "item-0"),
@@ -277,4 +276,80 @@ test("Show low volume adds the items under the volume floor at their rank, each 
   await ranking.toggleLowVolume();
 
   await expect(riserNames).toHaveText([/item-0/, /item-2/]);
+});
+
+test("below the navbar, PoE 1's Currency and then its Divination Cards rank in Risers beside Fallers with each Change over days 0 to 3, none of it under the navbar", async ({
+  page,
+  withSoleLeagues,
+}) => {
+  const [dayZero] = dayZeros(1);
+  // item-0 to item-3 are Currency and item-4 to item-7 Divination Cards, with Changes and an order of their own.
+  const seed = leagueWithItems({
+    realm: "poe1",
+    standing: "current",
+    listed: 8,
+    synced: 8,
+    start: known(dayZero),
+    types: [
+      "Currency",
+      "Currency",
+      "Currency",
+      "Currency",
+      "DivinationCard",
+      "DivinationCard",
+      "DivinationCard",
+      "DivinationCard",
+    ],
+    histories: [...fourItemsInThreeLeagues.a, ...fourItemsInThreeLeagues.b],
+  });
+  const ranking = new RankingPage(page);
+
+  await withSoleLeagues(
+    [seed],
+    "ranking below the navbar",
+    async ([league]) => {
+      const defaults = {
+        base: "Divine",
+        upToDay: 3,
+        lowVolumeShown: false,
+        rankBy: league.name,
+        leagues: [league.name],
+        itemsMatching: "item-",
+      } as const;
+      const currency: ExpectedSelection = {
+        ...defaults,
+        risers: [
+          { item: "item-0", change: "+100%" },
+          { item: "item-1", change: "+50%" },
+        ],
+        fallers: [
+          { item: "item-2", change: "-50%" },
+          { item: "item-3", change: "-20%" },
+        ],
+      };
+      const divinationCards: ExpectedSelection = {
+        ...defaults,
+        risers: [
+          { item: "item-5", change: "+200%" },
+          { item: "item-4", change: "+25%" },
+        ],
+        fallers: [
+          { item: "item-7", change: "-75%" },
+          { item: "item-6", change: "-10%" },
+        ],
+      };
+
+      await ranking.goto();
+
+      await ranking.expectSelection(currency);
+      await ranking.layout.expectTablesSideBySide();
+      await ranking.layout.expectBelowNavbar();
+
+      await ranking.typeSelect.selectOption({ label: "Divination Card" });
+
+      await ranking.expectSelection(divinationCards);
+      await ranking.layout.expectTablesSideBySide();
+      await ranking.layout.expectBelowNavbar();
+    },
+  );
 });

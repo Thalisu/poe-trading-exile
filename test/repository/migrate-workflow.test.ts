@@ -1,8 +1,10 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
 
+import { readJsonAtRoot } from "@/test/helpers/repository-root";
 import {
   readWorkflow,
+  stepRun,
   type WorkflowJob,
   type WorkflowStep,
 } from "@/test/helpers/workflows";
@@ -54,5 +56,42 @@ test("applies the migrations to the hosted database on every push to production,
     environment: "production",
     checksOutPushedCommit: true,
     pushesMigrations: true,
+  });
+});
+
+const vercelDeploy = /\bvercel(?:@\S+)?\s+deploy\b/;
+
+const deploysToProductionWithPinnedCli = (step: WorkflowStep): boolean =>
+  /\bvercel@\d+\.\d+\.\d+\s+deploy\b(?=.*\s--prod(?:\s|$))(?=.*\s--yes(?:\s|$))/m.test(
+    stepRun(step),
+  );
+
+test("starts the site's production deploy only after the migrations were applied", () => {
+  const steps = readWorkflow("migrate.yml").jobs?.migrate?.steps ?? [];
+  const pushIndex = steps.findIndex(pushesMigrationsToHostedDatabase);
+  const deployIndex = steps.findIndex((step) =>
+    vercelDeploy.test(stepRun(step)),
+  );
+  const push = steps[pushIndex] ?? {};
+  const deploy = steps[deployIndex] ?? {};
+
+  expect({
+    vercelConfig: readJsonAtRoot("vercel.json"),
+    deploysToProduction: deploysToProductionWithPinnedCli(deploy),
+    deployEnv: deploy.env,
+    deploysAfterMigrations: pushIndex !== -1 && deployIndex > pushIndex,
+    deployCondition: deploy.if,
+    failedMigrationsStopTheJob: !("continue-on-error" in push),
+  }).toMatchObject({
+    vercelConfig: { git: { deploymentEnabled: { production: false } } },
+    deploysToProduction: true,
+    deployEnv: {
+      VERCEL_TOKEN: "${{ secrets.VERCEL_TOKEN }}",
+      VERCEL_ORG_ID: "${{ secrets.VERCEL_ORG_ID }}",
+      VERCEL_PROJECT_ID: "${{ secrets.VERCEL_PROJECT_ID }}",
+    },
+    deploysAfterMigrations: true,
+    deployCondition: undefined,
+    failedMigrationsStopTheJob: true,
   });
 });

@@ -54,7 +54,7 @@ Do this once when you set the repository up.
    JSON
    ```
 
-4. In Vercel's project settings, set the production branch to `production`, so `development` deploys previews only.
+4. In Vercel's project settings, set the production branch to `production`, so `development` deploys previews only. Vercel does not deploy `production` from Git (`vercel.json`): the `migrate` workflow does, after the migrations. Add its `VERCEL_TOKEN`, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` secrets to the `production` environment, as [docs/hosting.md](docs/hosting.md#production-deployment) describes.
 5. After the first apply, check by hand:
    - A pull request from a feature branch into `production` is refused: its `production-source-guard` status fails.
    - A pull request from a fork's `development` into `production` is refused the same way, even when it edits the workflows.

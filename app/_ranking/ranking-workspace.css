@@ -13,7 +13,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-.workspace-open :is(.col-volume, .col-spark) {
+.workspace-open :is(.col-amount, .col-spark) {
   display: none;
 }
 

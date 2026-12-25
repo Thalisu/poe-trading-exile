@@ -11,22 +11,23 @@ import {
   type KeyboardEvent,
   type MouseEvent,
 } from "react";
-import type { ItemId } from "@/lib/economy/types";
-import { selectionHref } from "@/lib/ranking/address";
-import type {
-  LeagueReach,
-  RankedRow,
-  RankingSelection,
-} from "@/lib/ranking/contract";
-import { OverviewPanel, type Compared } from "./overview-panel";
+import type { LeagueReach } from "@/lib/ranking/contract";
+import {
+  overviewHref,
+  type AnyComparison,
+  type AnyItemId,
+  type AnyRow,
+  type PageSelection,
+} from "./market";
+import { OverviewPanel } from "./overview-panel";
 import { RankingTable } from "./ranking-table";
 import "./overview-panel.css";
 import "./ranking-workspace.css";
 
-function rowItem(target: EventTarget | null): ItemId | undefined {
+function rowItem(target: EventTarget | null): AnyItemId | undefined {
   if (!(target instanceof Element)) return undefined;
   const row = target.closest<HTMLElement>("tr[data-item]");
-  return (row?.dataset.item as ItemId | undefined) ?? undefined;
+  return (row?.dataset.item as AnyItemId | undefined) ?? undefined;
 }
 
 /**
@@ -34,37 +35,30 @@ function rowItem(target: EventTarget | null): ItemId | undefined {
  * panel survives a refresh; the tables stack into a narrower column at once while the comparison loads.
  */
 export function RankingWorkspace(props: {
-  selection: RankingSelection;
-  risers: readonly RankedRow[];
-  fallers: readonly RankedRow[];
+  page: PageSelection;
+  risers: readonly AnyRow[];
+  fallers: readonly AnyRow[];
   reaches: readonly LeagueReach[];
-  comparison: Compared | null;
+  comparison: AnyComparison | null;
 }) {
-  const { selection, risers, fallers, reaches, comparison } = props;
-  const { query } = selection;
+  const { page, risers, fallers, reaches, comparison } = props;
+  const { query } = page.selection;
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [open, setOpen] = useOptimistic<ItemId | undefined>(
+  const [open, setOpen] = useOptimistic<AnyItemId | undefined>(
     comparison?.item.itemId,
   );
-  const [last, setLast] = useState<ItemId | undefined>(open);
+  const [last, setLast] = useState<AnyItemId | undefined>(open);
   const tables = useRef<HTMLDivElement>(null);
   const others = query.leagues.kind === "some" ? query.leagues.others : [];
   const tabStop =
     open ?? last ?? risers[0]?.item.itemId ?? fallers[0]?.item.itemId;
 
-  const select = (item: ItemId | undefined) => {
+  const select = (item: AnyItemId | undefined) => {
     if (item !== undefined) setLast(item);
     startTransition(() => {
       setOpen(item);
-      router.push(
-        selectionHref({
-          selection,
-          change:
-            item === undefined ? { kind: "close" } : { kind: "open", item },
-        }),
-        { scroll: false },
-      );
+      router.push(overviewHref(page, item), { scroll: false });
     });
   };
 
@@ -115,11 +109,12 @@ export function RankingWorkspace(props: {
       rows[rows.findIndex((row) => row.dataset.item === item) + step];
     if (next === undefined) return;
     next.focus();
-    select(next.dataset.item as ItemId);
+    select(next.dataset.item as AnyItemId);
   };
 
-  const table = (name: "risers" | "fallers", rows: readonly RankedRow[]) => (
+  const table = (name: "risers" | "fallers", rows: readonly AnyRow[]) => (
     <RankingTable
+      market={page.market}
       table={name}
       rows={rows}
       upTo={query.upTo}
@@ -155,6 +150,7 @@ export function RankingWorkspace(props: {
         />
       ) : (
         <OverviewPanel
+          market={page.market}
           comparison={comparison}
           upTo={query.upTo}
           base={query.base}

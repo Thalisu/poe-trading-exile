@@ -1,10 +1,25 @@
+import type { StashType } from "@/lib/economy/realms";
 import { connectStore } from "@/lib/store/league-store";
+import type { StashStore } from "@/lib/store/stash-contract";
+import { connectStashStore } from "@/lib/store/stash-store";
 import {
   localDatabase as localDatabaseAt,
   localE2eDatabaseUrl,
 } from "@/test/helpers/local-database";
-import type { LeagueName } from "@/lib/economy/types";
-import type { HistoryDay, LeagueSeed } from "../data/league";
+import type {
+  IsoDay,
+  LeagueName,
+  ListingCount,
+  Rate,
+  StashItemId,
+  StashVariant,
+} from "@/lib/economy/types";
+import {
+  corePair,
+  type HistoryDay,
+  type LeagueSeed,
+  type StashItemSeed,
+} from "../data/league";
 
 const localDatabase = () => localDatabaseAt(localE2eDatabaseUrl);
 
@@ -129,6 +144,119 @@ export async function markItemSynced({
   `;
 }
 
+const defaultStashType: StashType = "UniqueWeapon";
+
+async function withStashStore(
+  run: (store: StashStore) => Promise<void>,
+): Promise<void> {
+  const store = connectStashStore({ databaseUrl: localE2eDatabaseUrl });
+  try {
+    await run(store);
+  } finally {
+    await store.close();
+  }
+}
+
+const leagueRef = ({ realm, name }: Pick<LeagueSeed, "realm" | "name">) => ({
+  realm,
+  name: name as LeagueName,
+});
+
+/**
+ * Starts a Stash pass of the poe1 League, none of its items settled yet, through the store, as a sync run does on reading its
+ * Stash overviews. It lists `itemIds` as Unique Weapons and each of `items` under its own type. A pass unlists every item it
+ * does not name, so all of a League's types go in one call.
+ */
+export async function startStashPass({
+  seed,
+  itemIds = [],
+  items = [],
+}: {
+  seed: LeagueSeed;
+  itemIds?: readonly string[];
+  items?: readonly StashItemSeed[];
+}): Promise<void> {
+  const listed: readonly StashItemSeed[] = [
+    ...itemIds.map((itemId) => ({ itemId, type: defaultStashType })),
+    ...items,
+  ];
+  const types = [...new Set(listed.map(({ type }) => type))];
+  await withStashStore(async (store) => {
+    await store.beginStashPass({
+      league: leagueRef(seed),
+      listings: types.map((type) => ({
+        type,
+        answer: {
+          kind: "fresh",
+          value: {
+            pricedIn: corePair.primary,
+            items: listed
+              .filter((item) => item.type === type)
+              .map(({ itemId, name = itemId, variant = null }) => ({
+                itemId: itemId as StashItemId,
+                name,
+                variant: variant as StashVariant | null,
+                image: null,
+              })),
+          },
+          etag: null,
+        },
+      })),
+      at: new Date(),
+    });
+  });
+}
+
+/**
+ * Settles items of one stash type, Unique Weapon by default, of the League's running Stash pass with their history, keyed by
+ * item id, through the store, as a sync run does item by item. The pass keeps running, whatever is left of it; a day's `volume` is stored as its listing count.
+ */
+export async function settleStashItems({
+  seed,
+  type = defaultStashType,
+  histories,
+}: {
+  seed: LeagueSeed;
+  type?: StashType;
+  histories: Readonly<Record<string, readonly HistoryDay[]>>;
+}): Promise<void> {
+  await withStashStore(async (store) => {
+    for (const [itemId, days] of Object.entries(histories)) {
+      await store.recordStashItem({
+        league: leagueRef(seed),
+        type,
+        itemId: itemId as StashItemId,
+        answer: {
+          kind: "fresh",
+          value: historyRows(seed, itemId, days).map(
+            ({ pair, day, rate, volume }) => ({
+              pair,
+              day: day as IsoDay,
+              rate: rate as Rate,
+              listings: volume as ListingCount,
+            }),
+          ),
+          etag: null,
+        },
+        at: new Date(),
+      });
+    }
+  });
+}
+
+/** Ends the League's running Stash pass at `at`, through the store, as a sync run does once no item is left to settle. */
+export async function completeStashPass({
+  seed,
+  at,
+}: {
+  seed: LeagueSeed;
+  at: Date;
+}): Promise<void> {
+  await withStashStore((store) =>
+    store.completeStashPass({ league: leagueRef(seed), at }),
+  );
+}
+
 /** Removes every League of the Realm and every row that references them, leaving the Realm with nothing synced. */
 async function deleteRealmLeagues(realm: LeagueSeed["realm"]): Promise<void> {
   await localDatabase().begin(async (tx) => {
@@ -170,6 +298,21 @@ export async function withRealmEmptied<T>(
   } finally {
     await localDatabase()`select pg_advisory_unlock(hashtext(${realmLockKey(realm)}))`;
   }
+}
+
+/**
+ * Runs `run` while no one can read or write the `leagues` table, so whatever a page reads from the store stays on its way
+ * until `run` settles, while what it does not read there is still served. The lock covers every Realm, so other flows
+ * wait too: keep `run` short. It sits in a transaction on the worker's single connection, so `run` must not call another
+ * helper of this file, which would wait forever; a `run` that throws, or a worker that dies, lets go of it.
+ */
+export async function withLeagueReadsHeld(
+  run: () => Promise<void>,
+): Promise<void> {
+  await localDatabase().begin(async (tx) => {
+    await tx`lock table leagues in access exclusive mode`;
+    await run();
+  });
 }
 
 /** The name of every League stored for the Realm, ordered by name. */

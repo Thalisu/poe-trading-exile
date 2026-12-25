@@ -98,6 +98,30 @@ export class OverviewPanel {
     return spanWithin(runs.first(), runs.last(), lane.locator(".lane-track"));
   }
 
+  /**
+   * The "no data" stretch in the coverage lane of `league` in `item`'s overview, over the days before a late item's first
+   * point. It has no role, so it is reached by the hint it carries, "No data on day 0" or "No data from day 0 to day {n}".
+   */
+  coverageLaneNoData(item: string, league: string): Locator {
+    return this.coverageLane(item, league).getByTitle(/^No data /);
+  }
+
+  /**
+   * The days `coverageLaneNoData` covers, as shares of the lane's track: 0 at Day 0, 1 at day N. Reads once, so it needs a
+   * settle point.
+   */
+  async coverageLaneNoDataSpan(
+    item: string,
+    league: string,
+  ): Promise<AxisSpan> {
+    const noData = this.coverageLaneNoData(item, league);
+    return spanWithin(
+      noData,
+      noData,
+      this.coverageLane(item, league).locator(".lane-track"),
+    );
+  }
+
   /** The facts table of `item`'s overview, one row per selected League. */
   factsTable(item: string): Locator {
     return this.overview(item).getByRole("table", {
