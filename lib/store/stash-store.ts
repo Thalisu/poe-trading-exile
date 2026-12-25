@@ -215,7 +215,7 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
       `;
       return rows.map(({ dayCurrencies }) => dayCurrencyMap(dayCurrencies));
     },
-    async recordStashItem({ league, type, itemId, answer, at }) {
+    async recordStashItem({ league, type, itemId, answer, at, keepPending }) {
       await sql.begin(async (tx) => {
         const [item] = await tx<{ pending: boolean; startedAt: Date }[]>`
           select i.listed and (i.settled_at is null or i.settled_at < p.started_at) as pending,
@@ -262,6 +262,7 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
             where realm = ${league.realm} and league = ${league.name} and type = ${type} and item_id = ${itemId}
           `;
         }
+        if (keepPending) return;
         await tx`
           update stash_items set settled_at = greatest(${at}::timestamptz, ${item.startedAt}::timestamptz)
           where realm = ${league.realm} and league = ${league.name} and type = ${type} and item_id = ${itemId}

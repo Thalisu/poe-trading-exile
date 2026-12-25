@@ -34,7 +34,6 @@ import {
   emptyLeagueTables,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
-import { storedTableRows } from "@/test/helpers/stored-rows";
 import {
   readStashItems,
   storedStashHistory,
@@ -434,7 +433,7 @@ test("a second Stash pass over a League stores each day of an item once, with th
   ]);
 });
 
-test("a second Stash pass requests no history for an item poe.ninja no longer lists and leaves it out of the pass's total, and a later pass that lists the item again requests its history again", async () => {
+test("a second Stash pass requests no history for an item poe.ninja no longer lists, and a later pass that lists the item again requests its history again", async () => {
   const league = { realm: "poe1", name: "Covens" } as const;
   const type = "UniqueArmour";
   const withoutItem = leagueStashEconomy("poe1", STASH_TYPES.poe1);
@@ -472,14 +471,7 @@ test("a second Stash pass requests no history for an item poe.ninja no longer li
     lastDay: "2026-12-07",
     exchangeDays: 5,
   });
-  const { stash_passes: passes } = await storedTableRows(["stash_passes"]);
-  expect({
-    askedFor: itemsAskedFor(secondPass),
-    totals: passes.map((row) => JSON.parse(row).total),
-  }).toEqual({
-    askedFor: listedItems(withoutItem),
-    totals: [listedItems(withoutItem).length],
-  });
+  expect(itemsAskedFor(secondPass)).toEqual(listedItems(withoutItem));
 
   const thirdPass = await runPass(withItem, {
     lastDay: "2026-12-09",

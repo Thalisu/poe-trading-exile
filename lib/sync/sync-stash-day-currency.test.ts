@@ -576,3 +576,72 @@ test("a second PoE 2 Stash pass stores the days poe.ninja served since the first
     ).sort(byHistoryKey),
   );
 });
+
+test("a PoE 2 Stash pass in which a failed history request leaves a type too few histories to settle its earlier days ends up storing every day of every item of the type once a later run resumes it", async () => {
+  const league = "HC Runes of Aldur";
+  const firstDay = "2026-11-28";
+  const lastExaltedDay = "2026-12-01";
+  const lastDay = "2026-12-05";
+  const exaltedPerDivine = [78, 79, 80.5, 80, 81, 80, 79.5, 81];
+  // Two histories are the fewest that can agree on a day, and no other type lists an item to fill the days in.
+  const stash: Record<string, StashTypeEconomy> = {
+    ...poe2TypesListingNothing(),
+    UniqueWeapons: switchingType(
+      { firstDay, lastExaltedDay, exaltedPerDivine },
+      [
+        {
+          id: 1,
+          name: "Steady Bow",
+          divinePrices: [2, 2.2, 2.1, 2.3, 2.2, 2.4, 2.3, 2.1],
+        },
+        {
+          id: 2,
+          name: "Steady Mace",
+          divinePrices: [0.4, 0.38, 0.42, 0.45, 0.41, 0.39, 0.36, 0.4],
+        },
+      ],
+    ),
+  };
+  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
+  const { fetch } = fakePoeNinjaFetch({
+    scenario: {
+      poe2: {
+        indexState: {
+          economyLeagues: [indexStateLeague("poe2", league)],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: {
+          [league]: leagueEconomy("poe2", REALM_TYPES.poe2, {
+            firstDay,
+            days: 8,
+            dailyRatesByItem: {
+              exalted: {
+                byPair: { divine: exaltedPerDivine.map((rate) => 1 / rate) },
+              },
+            },
+          }),
+        },
+        stash: { [league]: stash },
+      },
+    },
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({ league, type: "UniqueWeapons", itemId: "2" }),
+    ],
+  });
+  await runExchangeSync({ realm: "poe2", fetch, clock });
+  await expect(runStashSync({ realm: "poe2", fetch, clock })).rejects.toThrow(
+    PoeNinjaError,
+  );
+
+  await runStashSync({ realm: "poe2", fetch, clock });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: league });
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, {
+      pair: (_type, day) => (day <= lastExaltedDay ? "exalted" : "divine"),
+      countedFrom: lastDay,
+    }).sort(byHistoryKey),
+  );
+});

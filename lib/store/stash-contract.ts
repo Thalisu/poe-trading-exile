@@ -133,13 +133,14 @@ export type StashStore = {
   settledDayCurrencies(args: {
     league: LeagueRef;
   }): Promise<readonly ReadonlyMap<IsoDay, ItemId>[]>;
-  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` and `missing` settle the item and leave its history as stored. */
+  /** In one transaction: upserts the answer's points and etag, settles the item, and counts it once per pass. An answered day stored before against another currency is replaced. `unchanged` and `missing` settle the item and leave its history as stored. With `keepPending` the answer is stored but the item is neither settled nor counted. */
   recordStashItem(args: {
     league: LeagueRef;
     type: StashType;
     itemId: StashItemId;
     answer: PricedStashAnswer;
     at: Date;
+    keepPending?: boolean;
   }): Promise<void>;
   completeStashPass(args: { league: LeagueRef; at: Date }): Promise<void>;
   close(): Promise<void>;
