@@ -164,3 +164,63 @@ test('the overview of a Stash item first listed on day 2 reads "no data" up to d
     "the line starts at day 2, never drawn flat from Day 0",
   ).toBeCloseTo(2 / 3, 1);
 });
+
+test("a Stash type with more than 200 rising items draws only the top 200 ranks in Risers, and an address whose open item ranks 203rd shows that item's row after them at its own rank, selected, with its overview open", async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe1",
+      standing: "current",
+      listed: 1,
+      synced: 1,
+      start: known(dayZero),
+      histories: [daily([1, 1, 1, 1])],
+    }),
+  );
+  // Rank 1 gains 205% and each rank after it one point less. The page ignores an overview item whose id is not a number.
+  const ranked = Array.from({ length: 205 }, (_, index) => ({
+    itemId: String(3001 + index),
+    type: "UniqueWeapon" as const,
+    name: `Relic ${String(index + 1).padStart(3, "0")}`,
+    history: daily([1, 1, 1, (305 - index) / 100]),
+  }));
+  await startStashPass({ seed: league, items: ranked });
+  await settleStashItems({
+    seed: league,
+    histories: Object.fromEntries(
+      ranked.map(({ itemId, history }) => [itemId, history]),
+    ),
+  });
+  const open = ranked[202];
+  const ranking = new RankingPage(page);
+  const stash = new StashPage(ranking);
+
+  await stash.goto({ leagues: [league.name], rankBy: league.name });
+  // No click can open a row the page does not draw, so the address names it.
+  const address = new URL(page.url());
+  address.searchParams.set("item", open.itemId);
+  await page.goto(address.toString());
+
+  await expect(
+    ranking.rowHeaders("Risers"),
+    "Risers draws ranks 1 to 200, then the open item and no other",
+  ).toHaveText(
+    [...ranked.slice(0, 200), open].map(({ name }) => new RegExp(name)),
+  );
+  await expect(
+    await ranking.cell("Risers", ranked[199].name, "#"),
+    "the last row of the top 200 ranks 200th",
+  ).toHaveText("200");
+  await expect(
+    await ranking.cell("Risers", open.name, "#"),
+    "the open item keeps its own rank",
+  ).toHaveText("203");
+  await ranking.expectOverviewOn(
+    "Risers",
+    open.name,
+    "opening an address whose item ranks past the top 200",
+  );
+});

@@ -10,6 +10,8 @@ import {
 import {
   leagueStashEconomy,
   type StashTypeEconomy,
+  stashOverview,
+  switchingStashHistory,
 } from "@/test/factories/stash";
 import {
   byHistoryKey,
@@ -31,6 +33,7 @@ import {
   runStashSync,
   syncExchangeThenStash,
 } from "@/test/helpers/sync-runs";
+import { leagueWithSingleArmour } from "@/test/factories/stash-leagues";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -210,3 +213,137 @@ test("a second Stash pass cut short is resumed by the next run, which requests n
     }).sort(byHistoryKey),
   );
 }, 60_000);
+
+test("a PoE 2 Stash pass resumed by a later run stores each day of a type's single item against the currency the League's other types show that day was priced in, even when the cut run stored those types in full", async () => {
+  const { league, lastExaltedDay, lastDay, stash, scenario } =
+    leagueWithSingleArmour();
+  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
+  const { fetch } = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({ league, type: "UniqueArmours", itemId: "101" }),
+    ],
+  });
+  const served = servedStashHistory(stash, {
+    pair: (_type, day) => (day <= lastExaltedDay ? "exalted" : "divine"),
+    countedFrom: lastDay,
+  }).sort(byHistoryKey);
+  await runExchangeSync({ realm: "poe2", fetch, clock });
+
+  await expect(runStashSync({ realm: "poe2", fetch, clock })).rejects.toThrow(
+    PoeNinjaError,
+  );
+  const storedByCutRun = await storedStashHistory({
+    realm: "poe2",
+    name: league,
+  });
+  expect(storedByCutRun.sort(byHistoryKey)).toEqual(
+    served.filter(({ type }) => type === "UniqueWeapons"),
+  );
+
+  await runStashSync({ realm: "poe2", fetch, clock });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: league });
+  expect(stored.sort(byHistoryKey)).toEqual(served);
+});
+
+test("a PoE 2 Stash pass cut short keeps the currency it settled for each day, so the next run stores the type's last item against the same currencies as the items the cut run stored", async () => {
+  const league = "HC Runes of Aldur";
+  const firstDay = "2026-11-28";
+  const lastExaltedDay = "2026-12-01";
+  const lastDay = "2026-12-05";
+  const exaltedPerDivine = [78, 79, 80.5, 80, 81, 80, 79.5, 81];
+
+  // More items than the sync samples to settle the currencies, so the last one is still unread when the cut comes.
+  const weapons = Array.from({ length: 24 }, (_, position) => ({
+    id: 101 + position,
+    name: `Steady Weapon ${position + 1}`,
+    divinePrices: exaltedPerDivine.map(
+      (_, day) => 0.2 * (position + 1) * (1 + ((position + day) % 3) / 50),
+    ),
+  }));
+  const cutItemId = "124";
+  const stash: Record<string, StashTypeEconomy> = {
+    ...leagueStashEconomy("poe2", STASH_TYPES.poe2, { days: 8 }),
+    UniqueWeapons: {
+      overview: stashOverview(
+        "poe2",
+        weapons.map(({ id, name }) => ({ id, name })),
+      ),
+      histories: Object.fromEntries(
+        weapons.map(({ id, divinePrices }) => [
+          String(id),
+          switchingStashHistory(divinePrices, {
+            firstDay,
+            lastExaltedDay,
+            exaltedPerDivine,
+          }),
+        ]),
+      ),
+    },
+  };
+
+  const clock = fakeClock(Date.parse(`${lastDay}T12:00:00Z`));
+  const { fetch } = fakePoeNinjaFetch({
+    scenario: {
+      poe2: {
+        indexState: {
+          economyLeagues: [indexStateLeague("poe2", league)],
+          oldEconomyLeagues: [],
+          buildLeagues: [],
+        },
+        economies: {
+          [league]: leagueEconomy("poe2", REALM_TYPES.poe2, {
+            firstDay,
+            days: 8,
+            dailyRatesByItem: {
+              exalted: {
+                byPair: { divine: exaltedPerDivine.map((rate) => 1 / rate) },
+              },
+            },
+          }),
+        },
+        stash: { [league]: stash },
+      },
+    },
+    clock,
+    interruptions: [
+      cutStashHistoryRequest({
+        league,
+        type: "UniqueWeapons",
+        itemId: cutItemId,
+      }),
+    ],
+  });
+  await runExchangeSync({ realm: "poe2", fetch, clock });
+
+  await expect(runStashSync({ realm: "poe2", fetch, clock })).rejects.toThrow(
+    PoeNinjaError,
+  );
+  const storedByCutRun = await storedStashHistory({
+    realm: "poe2",
+    name: league,
+  });
+  const weaponsStoredByCutRun = new Set(
+    storedByCutRun
+      .filter(({ type }) => type === "UniqueWeapons")
+      .map(({ itemId }) => itemId),
+  );
+  expect([...weaponsStoredByCutRun].sort()).toEqual(
+    weapons.map(({ id }) => String(id)).filter((id) => id !== cutItemId),
+  );
+
+  await runStashSync({ realm: "poe2", fetch, clock });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: league });
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, {
+      pair: (type, day) =>
+        type === "UniqueWeapons" && day <= lastExaltedDay
+          ? "exalted"
+          : "divine",
+      countedFrom: lastDay,
+    }).sort(byHistoryKey),
+  );
+});

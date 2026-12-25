@@ -3,7 +3,7 @@ import { afterAll, beforeEach, expect, test } from "vitest";
 import { STASH_TYPES } from "@/lib/economy/realms";
 import { leagueDay, type StashItemId } from "@/lib/economy/types";
 import { stashOverviewSchema } from "@/lib/poe-ninja/stash-schemas";
-import { stashHref } from "@/lib/ranking/address";
+import { stashHref, readAddress, realmSwitchHref } from "@/lib/ranking/address";
 import { type StashSelectionChange } from "@/lib/ranking/selection-change";
 import { type StashSelection } from "@/lib/ranking/stash-contract";
 import { readStashSelection } from "@/lib/ranking/stash-selection";
@@ -209,6 +209,47 @@ test("writes the address after any control change under the same Realm's Stash p
           picked: { ...expected, leagues: othersAsSet(expected.leagues) },
         });
       }
+    }
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test("reopens the other Realm's Stash page with few listings still shown, and no low-volume setting in the address, from the Realm switch on a Stash page showing few listings", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+    const switches = [
+      { from: "poe1", to: "poe2" },
+      { from: "poe2", to: "poe1" },
+    ] as const;
+    for (const { from, to } of switches) {
+      const href = realmSwitchHref({
+        from: { realm: from, page: "stash" },
+        to,
+        address: readAddress({ fewListings: "shown" }),
+      });
+      const address = new URL(href, "https://trading.example");
+      const switched = await readStashSelection({
+        reader,
+        realm: to,
+        params: addressParams(href),
+      });
+
+      expect(
+        {
+          path: address.pathname,
+          fewListings: switched.query.fewListings,
+          lowVolume: address.searchParams.getAll("lowVolume"),
+        },
+        `${from} to ${to}`,
+      ).toEqual({
+        path: `/${to}/stash`,
+        fewListings: "shown",
+        lowVolume: [],
+      });
     }
   } finally {
     await reader.close();

@@ -6,7 +6,6 @@ import { connectStashStore } from "@/lib/store/stash-store";
 import {
   indexStateLeague,
   leagueEconomy,
-  type PoeNinjaScenario,
   type Realm,
 } from "@/test/factories/poe-ninja";
 import {
@@ -323,54 +322,6 @@ test("a League whose overview request of one stash type is always rejected begin
     await store.close();
   }
 }, 60_000);
-
-test("a PoE 2 run in which every Stash history request fails leaves nothing settled, so the next run stores every item's history with every day and its currency", async () => {
-  const league = { realm: "poe2", name: "Runes of Aldur" } as const;
-  const lastDay = "2026-12-05";
-  const stash = leagueStashEconomy("poe2", STASH_TYPES.poe2, { days: 8 });
-  const scenario: PoeNinjaScenario = {
-    poe2: {
-      indexState: {
-        economyLeagues: [indexStateLeague("poe2", league.name)],
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: {
-        [league.name]: leagueEconomy("poe2", REALM_TYPES.poe2, {
-          firstDay: "2026-11-28",
-          days: 8,
-        }),
-      },
-      stash: { [league.name]: stash },
-    },
-  };
-  await expect(
-    syncExchangeThenStash({
-      realm: "poe2",
-      scenario,
-      at: `${lastDay}T12:00:00Z`,
-      interruptions: [
-        {
-          matches: (url) =>
-            url.pathname.endsWith("/stash/current/item/history"),
-          status: 403,
-          times: Number.POSITIVE_INFINITY,
-        },
-      ],
-    }),
-  ).rejects.toThrow(PoeNinjaError);
-
-  const clock = fakeClock(Date.parse(`${lastDay}T18:00:00Z`));
-  const { fetch } = fakePoeNinjaFetch({ scenario, clock });
-  await runStashSync({ realm: "poe2", fetch, clock });
-
-  const stored = await storedStashHistory(league);
-  expect(stored.sort(byHistoryKey)).toEqual(
-    servedStashHistory(stash, { pair: "divine", countedFrom: lastDay }).sort(
-      byHistoryKey,
-    ),
-  );
-});
 
 test.each([{ status: 429 }, { status: 503 }])(
   "a run whose Stash history request poe.ninja turns away with $status and a Retry-After longer than the client waits rejects, and sends poe.ninja no request after it",

@@ -1,3 +1,4 @@
+import type { rankedStash } from "@/test/helpers/ranked-stash";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import {
   indexStateLeague,
@@ -276,3 +277,35 @@ export const servedLeagues = (
     ),
   };
 };
+
+/** 205 Risers and 205 Fallers: on Day 2 the strongest ranks first and "Riser 3" 203rd, on Day 1 the order is reversed. */
+export const scenarioOf205RowsPerTable = () =>
+  dawnScenario({
+    divineInChaos: [100, 100, 100, 100, 100],
+    items: Array.from({ length: 205 }, (_, index) => index + 1).flatMap(
+      (strength) => [
+        {
+          id: 1000 + strength,
+          name: `Riser ${strength}`,
+          chaosPrices: [1000, 1206 - strength, 1000 + strength, 1000, 1000],
+          listings: [20, 20, 20, 20, 20],
+        },
+        {
+          id: 2000 + strength,
+          name: `Faller ${strength}`,
+          chaosPrices: [1000, 794 + strength, 1000 - strength, 1000, 1000],
+          listings: [20, 20, 20, 20, 20],
+        },
+      ],
+    ),
+  });
+
+export const top200 = (name: "Riser" | "Faller") =>
+  Array.from({ length: 200 }, (_, index) => ({
+    name: `${name} ${205 - index}`,
+    rank: index + 1,
+  }));
+
+export const namedRanks = (
+  rows: Awaited<ReturnType<typeof rankedStash>>["risers"],
+) => rows.map(({ item, rank }) => ({ name: item.name, rank }));

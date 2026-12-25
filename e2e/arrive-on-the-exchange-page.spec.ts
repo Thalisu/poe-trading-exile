@@ -1,11 +1,12 @@
 import { realmPagePath } from "@/lib/site/realm-pages";
 import { dayZeros } from "./data/day-zero";
 import {
+  chaosAtAHundredthOver,
   daily,
   known,
   leagueWithItems,
-  type LeagueSeed,
   oneRiserOneFaller,
+  type LeagueSeed,
 } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
 import { NotFoundPage } from "./pages/not-found.page";
@@ -172,7 +173,7 @@ test("each control change on PoE 1's Exchange page, and one on PoE 2's after the
     synced: 4,
     types: ["Currency", "Currency", "Essence", "Essence"],
     histories: [...oneRiserOneFaller, ...oneRiserOneFaller],
-    secondaryHistory: daily([0.01, 0.01, 0.01, 0.01]),
+    secondaryHistory: chaosAtAHundredthOver(4),
   } as const;
   const current = await seedLeague(
     leagueWithItems({

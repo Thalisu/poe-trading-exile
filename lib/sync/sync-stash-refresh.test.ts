@@ -10,8 +10,13 @@ import {
   leagueStashEconomy,
   type StashHistoryEntry,
   type StashTypeEconomy,
+  pricedStashHistory,
+  stashOverview,
 } from "@/test/factories/stash";
-import { byHistoryKey } from "@/test/factories/served-history";
+import {
+  byHistoryKey,
+  servedStashHistory,
+} from "@/test/factories/served-history";
 import { etagFor, type ServedRequest } from "@/test/mocks/poe-ninja";
 import {
   closeLocalDatabase,
@@ -20,7 +25,10 @@ import {
 import { storedStashHistory } from "@/test/helpers/stash-history";
 import { syncExchangeThenStash } from "@/test/helpers/sync-runs";
 import { listedItems, itemsAskedFor } from "@/test/helpers/stash-requests";
-import { servedLeagues } from "@/test/factories/stash-leagues";
+import {
+  servedLeagues,
+  poe2TypesListingNothing,
+} from "@/test/factories/stash-leagues";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -190,3 +198,107 @@ test("a second Stash pass sends each stash type's overview request with the etag
     listedItems(poe1.stash?.[league] ?? {}),
   );
 }, 60_000);
+
+test("a day whose currency cannot be settled is left out of a Stash item's history, its other days stored, and the item's next pass asks for its whole history again", async () => {
+  const leagueName = "HC Runes of Aldur";
+  const firstDay = "2026-11-28";
+  const oddDay = "2026-12-02";
+  const lastDay = "2026-12-05";
+  const exaltedPerDivine = [78, 79, 80.5, 80, 81, 80, 79.5, 81];
+  // Neither currency: a day in Exalted Orbs would read about 80 times its price.
+  const oddDayPrice = (divinePrice: number) => 9 * divinePrice;
+
+  // The sync samples 20 of a type's items without etags; of these 22 it leaves out the two named here.
+  const oddItemOutsideSample = "111";
+  const wholeItemOutsideSample = "122";
+  const weapons = Array.from({ length: 22 }, (_, position) => {
+    const id = 101 + position;
+    return {
+      id,
+      name: `Steady Weapon ${position + 1}`,
+      prices: exaltedPerDivine.map((_, day) => {
+        const price = 0.2 * (position + 1) * (1 + ((position + day) % 3) / 50);
+        if (day !== 4) return price;
+        return String(id) === wholeItemOutsideSample
+          ? null
+          : oddDayPrice(price);
+      }),
+    };
+  });
+  const stash: Record<string, StashTypeEconomy> = {
+    ...poe2TypesListingNothing(),
+    UniqueWeapons: {
+      overview: stashOverview(
+        "poe2",
+        weapons.map(({ id, name }) => ({ id, name })),
+      ),
+      histories: Object.fromEntries(
+        weapons.map(({ id, prices }) => [
+          String(id),
+          pricedStashHistory(prices),
+        ]),
+      ),
+    },
+  };
+
+  const scenario: PoeNinjaScenario = {
+    poe2: {
+      indexState: {
+        economyLeagues: [indexStateLeague("poe2", leagueName)],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        [leagueName]: leagueEconomy("poe2", REALM_TYPES.poe2, {
+          firstDay,
+          days: 8,
+          dailyRatesByItem: {
+            exalted: {
+              byPair: { divine: exaltedPerDivine.map((rate) => 1 / rate) },
+            },
+          },
+        }),
+      },
+      stash: { [leagueName]: stash },
+    },
+  };
+
+  const firstPass = await syncExchangeThenStash({
+    realm: "poe2",
+    scenario,
+    at: `${lastDay}T12:00:00Z`,
+    etags: true,
+  });
+
+  const stored = await storedStashHistory({ realm: "poe2", name: leagueName });
+  expect(stored.sort(byHistoryKey)).toEqual(
+    servedStashHistory(stash, { pair: "divine", countedFrom: lastDay })
+      .filter(({ type, day }) => type !== "UniqueWeapons" || day !== oddDay)
+      .sort(byHistoryKey),
+  );
+
+  const secondPass = await syncExchangeThenStash({
+    realm: "poe2",
+    scenario,
+    at: "2026-12-07T12:00:00Z",
+    etags: true,
+  });
+
+  const historyRequestOf = (requests: typeof firstPass, itemId: string) =>
+    requests.filter(({ url }) => {
+      const { pathname, searchParams } = new URL(url);
+      return (
+        pathname.endsWith("/stash/current/item/history") &&
+        searchParams.get("id") === itemId
+      );
+    });
+  const [servedWhole] = historyRequestOf(firstPass, wholeItemOutsideSample);
+  expect({
+    odd: historyRequestOf(secondPass, oddItemOutsideSample).map(
+      ({ ifNoneMatch }) => ifNoneMatch,
+    ),
+    whole: historyRequestOf(secondPass, wholeItemOutsideSample).map(
+      ({ ifNoneMatch }) => ifNoneMatch,
+    ),
+  }).toEqual({ odd: [null], whole: [etagFor(servedWhole.url)] });
+});

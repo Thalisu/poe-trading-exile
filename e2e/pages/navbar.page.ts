@@ -16,7 +16,7 @@ export class Navbar {
   /** The banner landmark holding the pages and the Realm switch. */
   readonly bar: Locator;
   /** Everything under the navbar, the element around the `main` landmark that carries the busy state of a Realm switch; it has no role, so it is reached by that state. */
-  readonly underNavbar: Locator;
+  private readonly underNavbar: Locator;
   /** The "Trading Exile" link to the Realm's Exchange page. */
   readonly wordmark: Locator;
   /** The navigation landmark holding one link per page of the Realm. */
@@ -64,6 +64,16 @@ export class Navbar {
         `the Realm switch shows ${realm} ${realm === selected ? "selected" : "not selected"}`,
       ).toBeChecked({ checked: realm === selected });
     }
+  }
+
+  /** Asserts everything under the navbar is announced as busy and dimmed, or, with `busy` false, neither; `message` says when. */
+  async expectBusyUnderNavbar(busy: boolean, message: string): Promise<void> {
+    await expect(this.underNavbar, message).toHaveAttribute(
+      "aria-busy",
+      String(busy),
+    );
+    const dimmed = expect(this.underNavbar, message);
+    await (busy ? dimmed.not : dimmed).toHaveCSS("opacity", "1");
   }
 
   /** Asserts `current` is the one link announced as the current page and the one page link underlined; retries until both hold. */

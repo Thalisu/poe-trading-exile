@@ -1,8 +1,5 @@
-import {
-  exchangeCore,
-  type ExchangeCore,
-  type Realm,
-} from "@/test/factories/poe-ninja";
+import { exchangeCore } from "@/test/factories/exchange-core";
+import { type ExchangeCore, type Realm } from "@/test/factories/poe-ninja";
 
 /** The fields of a stash line that say which item it prices; poe.ninja leaves out the ones that do not apply. */
 type StashLineIdentity = {

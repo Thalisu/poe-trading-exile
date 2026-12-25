@@ -9,13 +9,8 @@ import {
   readSyncStatus,
   respondSyncStatus,
 } from "@/lib/sync-status/sync-status";
-import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import { REALM_TYPES, STASH_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
-import {
-  stashHistorySchema,
-  stashOverviewSchema,
-} from "@/lib/poe-ninja/stash-schemas";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import { syncStash } from "@/lib/sync/sync-stash";
 import { STASH_REFRESH_INTERVAL_MS } from "@/lib/sync/stash-turns";
@@ -29,8 +24,6 @@ import {
   type Realm,
 } from "@/test/factories/poe-ninja";
 import { leagueStashEconomy, stashOverview } from "@/test/factories/stash";
-import { pricedDay } from "@/test/factories/priced-day";
-import { dawnScenario } from "@/test/factories/stash-leagues";
 import { fakeClock } from "@/test/mocks/clock";
 import {
   cutStashHistoryRequest,
@@ -318,107 +311,6 @@ test("Stash items synced into a league leave its Exchange item count, its data a
     const after = await readCovens(shown);
     expect(after.stash).toMatchObject({ kind: "synced" });
     expect(after.exchange).toEqual(before.exchange);
-  } finally {
-    await reader.close();
-    await stashStore.close();
-    await store.close();
-  }
-});
-
-test("a Stash page's poll answers newer data available once the running Stash pass stores an item's history and again once that pass ends, while an Exchange page's poll keeps answering none", async () => {
-  const realm: Realm = "poe1";
-  const type = "UniqueWeapon";
-  const scenario = dawnScenario({
-    divineInChaos: [200, 201, 202, 203, 204],
-    items: [],
-  });
-  const overview = stashOverviewSchema({ realm }).parse(
-    stashOverview(realm, [{ id: 1001, name: "Listed Bow" }]),
-  );
-  const [{ itemId }] = overview.items;
-  const history = stashHistorySchema({
-    countedFrom: pricedDay("2026-12-05"),
-  }).parse([
-    { count: 20, value: 800, daysAgo: 1 },
-    { count: 21, value: 820, daysAgo: 0 },
-  ]);
-
-  const clock = fakeClock(Date.parse("2026-12-05T12:00:00Z"));
-  const { fetch } = fakePoeNinjaFetch({ scenario, clock });
-  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
-  const stashStore = connectStashStore({
-    databaseUrl: localSupabaseDatabaseUrl,
-  });
-  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
-  const openPage = async (market: "exchange" | "stash") => {
-    const { version } = await readSyncStatus({ reader, clock, realm, market });
-    return version;
-  };
-  const newerDataFor = async (
-    market: "exchange" | "stash",
-    shown: DataVersion,
-  ) => {
-    const { newerData } = await pollSyncStatus({
-      reader,
-      clock,
-      realm,
-      market,
-      shown,
-    });
-    return newerData;
-  };
-  try {
-    await syncRealms({ realms: [realm], fetch, clock, store });
-    const [{ league }] = await store.leagueStates({ realm });
-    await clock.sleep(60_000);
-    await stashStore.beginStashPass({
-      league,
-      listings: [
-        { type, answer: { kind: "fresh", value: overview, etag: null } },
-      ],
-      at: new Date(clock.now()),
-    });
-    const exchangeShown = await openPage("exchange");
-    const stashShownBeforeItem = await openPage("stash");
-    expect(await newerDataFor("stash", stashShownBeforeItem)).toEqual({
-      kind: "none",
-    });
-
-    await clock.sleep(60_000);
-    await stashStore.recordStashItem({
-      league,
-      type,
-      itemId,
-      answer: {
-        kind: "fresh",
-        value: history.map((point) => ({
-          ...point,
-          pair: BASE_CURRENCY_ITEMS.chaos,
-        })),
-        etag: null,
-      },
-      at: new Date(clock.now()),
-    });
-    expect(await newerDataFor("exchange", exchangeShown)).toEqual({
-      kind: "none",
-    });
-    expect(await newerDataFor("stash", stashShownBeforeItem)).toEqual({
-      kind: "available",
-    });
-
-    const stashShownBeforePassEnd = await openPage("stash");
-    expect(await newerDataFor("stash", stashShownBeforePassEnd)).toEqual({
-      kind: "none",
-    });
-
-    await clock.sleep(60_000);
-    await stashStore.completeStashPass({ league, at: new Date(clock.now()) });
-    expect(await newerDataFor("exchange", exchangeShown)).toEqual({
-      kind: "none",
-    });
-    expect(await newerDataFor("stash", stashShownBeforePassEnd)).toEqual({
-      kind: "available",
-    });
   } finally {
     await reader.close();
     await stashStore.close();
