@@ -74,6 +74,22 @@ export function settleStashCurrencies(args: {
   return currencies;
 }
 
+/** The days settled by at least one of `types` in the same currency by every one that settled them. */
+export function agreedCurrencies(
+  types: readonly ReadonlyMap<IsoDay, ItemId>[],
+): ReadonlyMap<IsoDay, ItemId> {
+  const agreed = new Map<IsoDay, ItemId>();
+  const disputed = new Set<IsoDay>();
+  for (const [day, currency] of types.flatMap((currencies) => [
+    ...currencies,
+  ])) {
+    if ((agreed.get(day) ?? currency) !== currency) disputed.add(day);
+    agreed.set(day, currency);
+  }
+  for (const day of disputed) agreed.delete(day);
+  return agreed;
+}
+
 function ratesByDay(
   histories: readonly (readonly StashPoint[])[],
 ): ReadonlyMap<IsoDay, ReadonlyMap<number, number>> {
