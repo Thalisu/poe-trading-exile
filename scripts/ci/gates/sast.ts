@@ -1,6 +1,7 @@
 import { relative, resolve, sep } from "node:path";
 
 import { isRecord, parseJson } from "../lib/json.ts";
+import { VENDORED_PREFIXES } from "../lib/vendored.ts";
 import type { Gate, Violation } from "./types.ts";
 
 const PACKS = ["p/javascript", "p/typescript", "p/react", "p/nodejs"] as const;
@@ -15,8 +16,6 @@ const SOURCE_PATTERNS = [
   "mts",
   "cts",
 ].map((extension) => `*.${extension}`);
-
-const EXCLUDED_PREFIXES = [".claude/", ".agents/", ".impeccable/"];
 
 function parseFinding(value: unknown, cwd: string): Violation | null {
   if (
@@ -61,7 +60,7 @@ export const gate: Gate<"sast", "semgrep"> = {
   async check(ctx) {
     const listed = await ctx.files(SOURCE_PATTERNS);
     const targets = listed.filter(
-      (file) => !EXCLUDED_PREFIXES.some((prefix) => file.startsWith(prefix)),
+      (file) => !VENDORED_PREFIXES.some((prefix) => file.startsWith(prefix)),
     );
     if (targets.length === 0) return { kind: "clean", warnings: [] };
 

@@ -18,12 +18,22 @@ async function git(
   return stdout;
 }
 
-/** Returns the unified diff from `base` to `head` (`git diff base...head`); rejects when git fails. */
+/** Returns the unified diff from `base` to `head` (`git diff base...head`) without the files under `ignoredPrefixes`, each relative to the repository root; rejects when git fails. */
 export function readPullRequestDiff(
   ctx: Pick<GateContext, "cwd">,
-  { base, head }: Range,
+  {
+    base,
+    head,
+    ignoredPrefixes = [],
+  }: Range & { readonly ignoredPrefixes?: readonly string[] },
 ): Promise<string> {
-  return git(ctx, ["diff", `${base}...${head}`]);
+  return git(ctx, [
+    "diff",
+    `${base}...${head}`,
+    "--",
+    ":(top)",
+    ...ignoredPrefixes.map((prefix) => `:(top,exclude)${prefix}`),
+  ]);
 }
 
 /** Lines of one changed file at the merge base and at head; an added file is 0 at base, a deleted one 0 at head. */

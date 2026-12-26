@@ -45,7 +45,9 @@ export default async function Page(props: {
     <div className="shell">
       <main className="screen">
         <h1 className="sr-only">Stash</h1>
-        <Suspense fallback={<RankingSkeleton />}>
+        <Suspense
+          fallback={<RankingSkeleton market="stash" realm={ref.realm} />}
+        >
           <StashScreen realm={ref.realm} searchParams={props.searchParams} />
         </Suspense>
       </main>

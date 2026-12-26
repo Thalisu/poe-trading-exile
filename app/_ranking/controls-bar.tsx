@@ -30,6 +30,7 @@ import {
   progressLabel,
   typeLabel,
 } from "./format";
+import { MARKET_COPY } from "./market";
 import { Segmented } from "./segmented";
 import { useLeagueStatus } from "./sync-status";
 import "./controls-bar.css";
@@ -136,7 +137,7 @@ export function ControlsBar(props: { selection: RankingSelection }) {
       onType={(type) => change({ kind: "type", type })}
       onChange={change}
       floorSwitch={{
-        label: "Show low volume",
+        label: MARKET_COPY.exchange.floorSwitch,
         checked: selection.query.lowVolume === "shown",
         onToggle: (checked) =>
           change({
@@ -164,7 +165,7 @@ export function StashControlsBar(props: { selection: StashSelection }) {
       onType={(type) => change({ kind: "type", type })}
       onChange={change}
       floorSwitch={{
-        label: "Show few listings",
+        label: MARKET_COPY.stash.floorSwitch,
         checked: selection.query.fewListings === "shown",
         onToggle: (checked) =>
           change({
