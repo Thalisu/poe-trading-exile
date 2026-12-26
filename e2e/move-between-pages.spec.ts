@@ -1,3 +1,5 @@
+import type { Locator } from "@playwright/test";
+
 import {
   withLeagueReadsHeld,
   settleStashItems,
@@ -202,6 +204,7 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
   const ranking = new RankingPage(page);
   const navbar = new Navbar(page);
   const cards = new CardsPage(page);
+  const tableTitles = ["Risers", "Fallers"] as const;
 
   // Held alone, since the navbar link names no League and another flow's could take over the default selection.
   await withSoleLeagues(
@@ -221,6 +224,7 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
       await ranking.untilInteractive();
       await expect(cards.heading).toBeVisible();
       const beforeThePress = await navbar.placement();
+      let skeletonTitles: Awaited<ReturnType<Locator["boundingBox"]>>[] = [];
 
       await withLeagueReadsHeld(async () => {
         await navbar.pageLink("Exchange").click();
@@ -254,6 +258,14 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
           ranking.skeleton,
           "the skeleton shows again on the way back to the Exchange page",
         ).toBeVisible();
+        skeletonTitles = await Promise.all(
+          tableTitles.map((title) =>
+            ranking.skeleton.getByText(title, { exact: true }).boundingBox(),
+          ),
+        );
+        expect(skeletonTitles, "the skeleton names both tables").not.toContain(
+          null,
+        );
       });
 
       await expect(
@@ -264,6 +276,14 @@ test("pressing Exchange on the Cards page shows the Exchange page's skeleton whi
         ranking.skeleton,
         "the ranking has replaced the skeleton",
       ).toHaveCount(0);
+      expect(
+        await Promise.all(
+          tableTitles.map((title) =>
+            ranking.table(title).getByRole("heading").boundingBox(),
+          ),
+        ),
+        "both tables stand where the skeleton had them",
+      ).toEqual(skeletonTitles);
       expect(
         await navbar.placement(),
         "the navbar has not moved once the ranking shows",
