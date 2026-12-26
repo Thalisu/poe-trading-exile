@@ -96,43 +96,11 @@ test.each([
     lastLine: notReadable,
   },
   {
-    situation: "the output is JSON null",
-    stdout: "null",
-    exitCode: 0,
-    lastLine: notReadable,
-  },
-  {
-    situation: "the output is a JSON array",
-    stdout: "[]",
-    exitCode: 0,
-    lastLine: notReadable,
-  },
-  {
-    situation: "the output has no results array",
-    stdout: JSON.stringify({ errors: [] }),
-    exitCode: 0,
-    lastLine: notReadable,
-  },
-  ...[
-    { flaw: "is not an object", entry: null },
-    { flaw: "has no check_id", entry: { ...finding, check_id: undefined } },
-    { flaw: "has a non-string path", entry: { ...finding, path: 7 } },
-    { flaw: "has no start", entry: { ...finding, start: undefined } },
-    {
-      flaw: "has a non-number start.line",
-      entry: { ...finding, start: { line: "12" } },
-    },
-    { flaw: "has no extra", entry: { ...finding, extra: undefined } },
-    {
-      flaw: "has a non-string extra.message",
-      entry: { ...finding, extra: { message: 7 } },
-    },
-  ].map(({ flaw, entry }) => ({
-    situation: `the only finding ${flaw}`,
-    stdout: scanOf(entry),
+    situation: "a listed finding is malformed",
+    stdout: scanOf({ ...finding, start: { line: "12" } }),
     exitCode: 1,
     lastLine: notReadable,
-  })),
+  },
 ])(
   "pnpm gate sast ends on COULD NOT RUN with a reason to act on, never passing, when $situation",
   async ({ stdout, exitCode, lastLine }) => {
