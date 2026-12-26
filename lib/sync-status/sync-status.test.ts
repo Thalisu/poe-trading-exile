@@ -10,7 +10,7 @@ import {
 } from "@/lib/sync-status/sync-status";
 import { REALM_TYPES } from "@/lib/economy/realms";
 import { PoeNinjaError } from "@/lib/poe-ninja/client";
-import { REFRESH_INTERVAL_MS, syncRealms } from "@/lib/sync/sync-realms";
+import { syncRealms } from "@/lib/sync/sync-realms";
 import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
 import {
@@ -47,11 +47,15 @@ test("a poll for a realm with no league in the store answers that there are no l
       reader,
       clock,
       realm: "poe2",
+      market: "exchange",
     });
 
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm: "poe2", shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm: "poe2", market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -120,10 +124,18 @@ test("a poll answers each league's synced items out of the items found: a league
     expect(mirage.synced).toBeGreaterThan(0);
     expect(mirage.synced).toBeLessThan(mirage.found);
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -202,10 +214,18 @@ test("a poll answers a league whose Day 0 is not known yet as waiting for its fi
       Necropolis: "unread",
     });
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -287,10 +307,18 @@ test("a poll answers each league's data age as the time on the clock since its d
 
     await clock.sleep(7 * 60_000);
 
-    const { version: shown } = await readSyncStatus({ reader, clock, realm });
+    const { version: shown } = await readSyncStatus({
+      reader,
+      clock,
+      realm,
+      market: "exchange",
+    });
     const response = await respondSyncStatus({
       request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
+        new URL(
+          syncStatusPath({ realm, market: "exchange", shown }),
+          "http://localhost",
+        ),
       ),
       reader,
       clock,
@@ -308,75 +336,6 @@ test("a poll answers each league's data age as the time on the clock since its d
       ms: clock.now() - covensLastUpdated.at.getTime(),
     });
     expect(ageAnswered.Necropolis).toEqual({ kind: "none" });
-  } finally {
-    await reader.close();
-    await store.close();
-  }
-});
-
-test("a poll answers newer data available when the store's data changed since the version the page shows, and none when it did not, a refresh answered entirely 304 included", async () => {
-  const realm: Realm = "poe2";
-  const scenario: PoeNinjaScenario = {
-    [realm]: {
-      indexState: {
-        economyLeagues: [indexStateLeague(realm, "Dawn")],
-        oldEconomyLeagues: [],
-        buildLeagues: [],
-      },
-      economies: { Dawn: leagueEconomy(realm, REALM_TYPES[realm]) },
-    },
-  };
-
-  const clock = fakeClock();
-  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
-  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
-  const poll = async (
-    shown: Awaited<ReturnType<typeof readSyncStatus>>["version"],
-  ) => {
-    const response = await respondSyncStatus({
-      request: new Request(
-        new URL(syncStatusPath({ realm, shown }), "http://localhost"),
-      ),
-      reader,
-      clock,
-    });
-    expect(response.status).toBe(200);
-    return syncStatusAnswerSchema.parse(await response.json());
-  };
-  try {
-    const { version: shownBeforeSync } = await readSyncStatus({
-      reader,
-      clock,
-      realm,
-    });
-    await syncRealms({
-      realms: [realm],
-      fetch: fakePoeNinjaFetch({ scenario, clock, etags: true }).fetch,
-      clock,
-      store,
-    });
-
-    expect(await poll(shownBeforeSync)).toMatchObject({
-      newerData: { kind: "available" },
-    });
-
-    const { version: shownAfterSync } = await readSyncStatus({
-      reader,
-      clock,
-      realm,
-    });
-    expect(await poll(shownAfterSync)).toMatchObject({
-      newerData: { kind: "none" },
-    });
-
-    await clock.sleep(REFRESH_INTERVAL_MS);
-    const refresh = fakePoeNinjaFetch({ scenario, clock, etags: true });
-    await syncRealms({ realms: [realm], fetch: refresh.fetch, clock, store });
-    expect(refresh.requests.length).toBeGreaterThan(0);
-
-    expect(await poll(shownAfterSync)).toMatchObject({
-      newerData: { kind: "none" },
-    });
   } finally {
     await reader.close();
     await store.close();

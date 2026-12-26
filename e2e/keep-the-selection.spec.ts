@@ -1,6 +1,7 @@
 import { dayZeros } from "./data/day-zero";
 import { daily, known, leagueWithItems } from "./data/league";
 import { expect, test } from "./fixtures/league-store";
+import { rankInChaosWithLowVolumeUpTo } from "./pages/ranking.flows";
 import { type ExpectedSelection, RankingPage } from "./pages/ranking.page";
 
 test('reloading, going back once or opening the saved address in a new browser shows the same Base currency, "Up to day", Show low volume, "Rank by" tab, Leagues and ranking', async ({
@@ -47,17 +48,7 @@ test('reloading, going back once or opening the saved address in a new browser s
     rankBy: leagueA.name,
   });
 
-  // Each change writes the address the next one builds on, so each waits for its own to land first.
-  await ranking.segment("Base currency", "Chaos").click();
-  await expect(page).toHaveURL(
-    (url) => url.searchParams.get("base") === "chaos",
-  );
-  await ranking.upToDay.fill("7");
-  await expect(page).toHaveURL((url) => url.searchParams.get("upTo") === "7");
-  await ranking.toggleLowVolume();
-  await expect(page).toHaveURL(
-    (url) => url.searchParams.get("lowVolume") === "shown",
-  );
+  await rankInChaosWithLowVolumeUpTo(page, ranking, 7);
   await ranking.rankByTab(leagueB.name).click();
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("rankBy") === leagueB.name,

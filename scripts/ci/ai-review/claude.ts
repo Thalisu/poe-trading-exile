@@ -10,6 +10,10 @@ import type { Reviewer } from "./reviewers.ts";
 
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 
+// `--tools ""` removes the tools but not Claude Code's agentic system prompt, which tells the model to use them, so it can answer with a tool call written out as text.
+const SYSTEM_PROMPT =
+  "You review a pull request diff. You have no tools: you cannot run commands, read or write files or search, and a tool call you write out is never executed. Judge only from the text of the message, and reply with nothing but the answer it asks for, in exactly its format.";
+
 const CLAUDE_ARGS = [
   "-p",
   "--output-format",
@@ -18,6 +22,8 @@ const CLAUDE_ARGS = [
   "claude-opus-5-5",
   "--tools",
   "",
+  "--system-prompt",
+  SYSTEM_PROMPT,
   "--setting-sources",
   "",
   "--strict-mcp-config",

@@ -22,6 +22,8 @@
 }
 
 .empty-action {
+  display: inline-flex;
+  align-items: center;
   margin-top: var(--space-2);
   height: 2rem;
   padding: 0 var(--space-4);

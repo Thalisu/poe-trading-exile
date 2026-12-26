@@ -1,7 +1,17 @@
 import type { Clock } from "@/lib/clock";
 import { z } from "zod";
-import type { EconomyType } from "@/lib/economy/realms";
-import type { Brand, DetailsId, LeagueName, Realm } from "@/lib/economy/types";
+import type { EconomyType, StashType } from "@/lib/economy/realms";
+import type {
+  Brand,
+  DetailsId,
+  IsoDay,
+  LeagueName,
+  LeagueRef,
+  Realm,
+  StashItemId,
+  StashOverview,
+  StashPoint,
+} from "@/lib/economy/types";
 import {
   detailsSchema,
   etagSchema,
@@ -11,6 +21,10 @@ import {
   type ItemDetails,
   type Overview,
 } from "@/lib/poe-ninja/schemas";
+import {
+  stashHistorySchema,
+  stashOverviewSchema,
+} from "@/lib/poe-ninja/stash-schemas";
 
 export type Fetch = (input: URL, init?: RequestInit) => Promise<Response>;
 
@@ -49,6 +63,15 @@ export class PoeNinjaError extends Error {
   }
 }
 
+/** Whether `error` is poe.ninja answering 404. */
+export function isMissing(error: unknown): boolean {
+  return (
+    error instanceof PoeNinjaError &&
+    error.failure.kind === "http" &&
+    error.failure.status === 404
+  );
+}
+
 /** The validator poe.ninja names an answer with in its `ETag` header. */
 export type Etag = Brand<string, "Etag">;
 
@@ -59,6 +82,10 @@ export type Etag = Brand<string, "Etag">;
 export type Conditional<T> =
   | { readonly kind: "fresh"; readonly value: T; readonly etag: Etag | null }
   | { readonly kind: "unchanged" };
+
+/** `missing`: poe.ninja lists the item but answers 404 for its history. */
+export type StashHistoryAnswer =
+  Conditional<readonly StashPoint[]> | { readonly kind: "missing" };
 
 /**
  * Each call takes the `etag` stored for an answer to its URL, or null when none is stored; a non-null
@@ -82,6 +109,19 @@ export type PoeNinjaClient = {
     detailsId: DetailsId;
     etag: Etag | null;
   }): Promise<Conditional<ItemDetails>>;
+  stashOverview(args: {
+    league: LeagueRef;
+    type: StashType;
+    etag: Etag | null;
+  }): Promise<Conditional<StashOverview>>;
+  stashHistory(args: {
+    league: LeagueRef;
+    type: StashType;
+    itemId: StashItemId;
+    /** The last day of an ended League, which its history counts its days back from; null for a current League. */
+    lastDay: IsoDay | null;
+    etag: Etag | null;
+  }): Promise<StashHistoryAnswer>;
 };
 
 const REQUEST_INTERVAL_MS = 1000;
@@ -107,6 +147,15 @@ function retryAfterMs(
   return Number.isNaN(date) ? undefined : Math.max(0, date - attemptStartedAt);
 }
 
+/** The UTC day an answer was generated on, which a cache may have held since; undefined without a valid `Date`. */
+function generatedDay(headers: Headers): IsoDay | undefined {
+  const date = Date.parse(headers.get("Date") ?? "");
+  if (Number.isNaN(date)) return undefined;
+  const age = headers.get("Age")?.trim() ?? "";
+  const ageMs = /^\d+$/.test(age) ? Number(age) * 1000 : 0;
+  return new Date(date - ageMs).toISOString().slice(0, 10) as IsoDay;
+}
+
 /**
  * Every request of one client goes through a single serial queue: a request starts once the previous
  * one has answered and at least `REQUEST_INTERVAL_MS` after the previous one started. A 429 or 5xx
@@ -126,17 +175,17 @@ export function createPoeNinjaClient(deps: {
 
   function read<Output>(
     url: URL,
-    schema: z.ZodType<Output>,
+    schemaFor: (response: Response) => z.ZodType<Output>,
     etag: Etag | null,
   ): Promise<Conditional<Output>> {
-    const result = queueTail.then(() => paced(url, schema, etag));
+    const result = queueTail.then(() => paced(url, schemaFor, etag));
     queueTail = result.catch(() => undefined);
     return result;
   }
 
   async function paced<Output>(
     url: URL,
-    schema: z.ZodType<Output>,
+    schemaFor: (response: Response) => z.ZodType<Output>,
     etag: Etag | null,
   ): Promise<Conditional<Output>> {
     const headers: Record<string, string> =
@@ -172,7 +221,7 @@ export function createPoeNinjaClient(deps: {
         });
       }
     }
-    const parsed = schema.safeParse(await response.json());
+    const parsed = schemaFor(response).safeParse(await response.json());
     if (!parsed.success) {
       throw new PoeNinjaError({
         kind: "schema",
@@ -194,7 +243,7 @@ export function createPoeNinjaClient(deps: {
     indexState: ({ realm, etag }) =>
       read(
         new URL(`https://poe.ninja/${realm}/api/data/index-state`),
-        indexStateSchema,
+        () => indexStateSchema,
         etag,
       ),
     overview({ realm, league, type, etag }) {
@@ -203,7 +252,7 @@ export function createPoeNinjaClient(deps: {
       );
       url.searchParams.set("league", league);
       url.searchParams.set("type", type);
-      return read(url, overviewSchema, etag);
+      return read(url, () => overviewSchema, etag);
     },
     details({ realm, league, type, detailsId, etag }) {
       const url = new URL(
@@ -212,7 +261,45 @@ export function createPoeNinjaClient(deps: {
       url.searchParams.set("league", league);
       url.searchParams.set("type", type);
       url.searchParams.set("id", detailsId);
-      return read(url, detailsSchema, etag);
+      return read(url, () => detailsSchema, etag);
+    },
+    stashOverview({ league, type, etag }) {
+      const url = new URL(
+        `https://poe.ninja/${league.realm}/api/economy/stash/current/item/overview`,
+      );
+      url.searchParams.set("league", league.name);
+      url.searchParams.set("type", type);
+      return read(
+        url,
+        () => stashOverviewSchema({ realm: league.realm }),
+        etag,
+      );
+    },
+    stashHistory({ league, type, itemId, lastDay, etag }) {
+      const url = new URL(
+        `https://poe.ninja/${league.realm}/api/economy/stash/current/item/history`,
+      );
+      url.searchParams.set("league", league.name);
+      url.searchParams.set("type", type);
+      url.searchParams.set("id", itemId);
+      return read(
+        url,
+        (response) => {
+          const countedFrom = lastDay ?? generatedDay(response.headers);
+          if (countedFrom === undefined) {
+            throw new PoeNinjaError({
+              kind: "schema",
+              url: url.toString(),
+              issues: ["Date header: missing or not a valid date"],
+            });
+          }
+          return stashHistorySchema({ countedFrom });
+        },
+        etag,
+      ).catch((error: unknown): StashHistoryAnswer => {
+        if (isMissing(error)) return { kind: "missing" };
+        throw error;
+      });
     },
   };
 }

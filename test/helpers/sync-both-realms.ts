@@ -11,9 +11,13 @@ import {
 import { fakeClock } from "@/test/mocks/clock";
 import { fakePoeNinjaFetch } from "@/test/mocks/poe-ninja";
 
-/** Syncs both Realms into `store` with a current and an ended League each, and asserts every League's stored start is its first day. */
+/**
+ * Syncs both Realms into `store` with a current and an ended League each, and asserts every League's stored start is its first day.
+ * `days` sets how many daily rates a League's history serves, by Realm and League name; a League it leaves out serves the factory's default.
+ */
 export async function syncBothRealms(
   store: ReturnType<typeof connectStore>,
+  options: { days?: Partial<Record<Realm, Record<string, number>>> } = {},
 ): Promise<void> {
   const realmLeagues = {
     poe1: { current: ["Covens"], ended: ["Affliction", "Mirage"] },
@@ -52,7 +56,10 @@ export async function syncBothRealms(
         economies: Object.fromEntries(
           Object.entries(firstDays[realm]).map(([name, firstDay]) => [
             name,
-            leagueEconomy(realm, REALM_TYPES[realm], { firstDay }),
+            leagueEconomy(realm, REALM_TYPES[realm], {
+              firstDay,
+              days: options.days?.[realm]?.[name],
+            }),
           ]),
         ),
       },

@@ -1,13 +1,13 @@
 // @vitest-environment node
 import { afterAll, beforeEach, expect, test } from "vitest";
+import { BASE_CURRENCY_ITEMS } from "@/lib/economy/conversion";
 import { REALM_TYPES } from "@/lib/economy/realms";
 import { leagueDay } from "@/lib/economy/types";
-import { selectionHref, type AddressParams } from "@/lib/ranking/address";
-import type { RankingQuery, RankingSelection } from "@/lib/ranking/contract";
+import { selectionHref } from "@/lib/ranking/address";
+import { type RankingQuery } from "@/lib/ranking/contract";
 import { readRanking } from "@/lib/ranking/ranking";
 import { readSelection } from "@/lib/ranking/selection";
-import type { SelectionChange } from "@/lib/ranking/selection-change";
-import type { LeagueReader } from "@/lib/store/contract";
+import { type SelectionChange } from "@/lib/ranking/selection-change";
 import { syncRealms } from "@/lib/sync/sync-realms";
 import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
@@ -25,6 +25,7 @@ import {
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 import { syncBothRealms } from "@/test/helpers/sync-both-realms";
+import { othersAsSet, reopen } from "@/test/helpers/address";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -34,33 +35,8 @@ afterAll(async () => {
   await closeLocalDatabase();
 });
 
-function addressParams(href: string): AddressParams {
-  const search = new URLSearchParams(href.slice(href.indexOf("?") + 1));
-  const params: Record<string, string | readonly string[]> = {};
-  for (const key of new Set(search.keys())) {
-    const values = search.getAll(key);
-    params[key] = values.length === 1 ? values[0] : values;
-  }
-  return params;
-}
-
 function withOthersAsSet(query: RankingQuery): RankingQuery {
-  if (query.leagues.kind === "none") return query;
-  return {
-    ...query,
-    leagues: { ...query.leagues, others: [...query.leagues.others].sort() },
-  };
-}
-
-function reopen(
-  reader: LeagueReader,
-  selection: RankingSelection,
-  change: SelectionChange,
-): Promise<RankingSelection> {
-  return readSelection({
-    reader,
-    params: addressParams(selectionHref({ selection, change })),
-  });
+  return { ...query, leagues: othersAsSet(query.leagues) };
 }
 
 test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and League day N from the address written for a selection', async () => {
@@ -108,7 +84,7 @@ test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and
       expect(stored.start).toMatchObject({ kind: "known", dayZero: firstDay });
     }
 
-    let selection = await readSelection({ reader, params: {} });
+    let selection = await readSelection({ reader, realm: "poe1", params: {} });
     const unselected = [
       ...selection.leagues.current,
       ...selection.leagues.ended,
@@ -171,90 +147,6 @@ test('reopens the same Realm, Base currency, type, Leagues, "Rank by" League and
   }
 });
 
-test("resets the Leagues on a Realm switch to that Realm's current League plus its previous ended one, ranked by the current one, and keeps the type when the Realm offers it", async () => {
-  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
-  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
-  try {
-    await syncBothRealms(store);
-
-    let selection = await readSelection({ reader, params: {} });
-    const unselected = [
-      ...selection.leagues.current,
-      ...selection.leagues.ended,
-    ].find(({ checked }) => !checked);
-    if (unselected === undefined)
-      throw new Error(
-        "expected a PoE 1 League left out of the default selection",
-      );
-    selection = await reopen(reader, selection, {
-      kind: "check",
-      league: unselected.name,
-    });
-    selection = await reopen(reader, selection, {
-      kind: "rank-by",
-      league: unselected.name,
-    });
-    expect(selection.query).toMatchObject({
-      realm: "poe1",
-      type: "Currency",
-      leagues: { rankBy: unselected.name },
-    });
-
-    const switched = await reopen(reader, selection, {
-      kind: "realm",
-      realm: "poe2",
-    });
-
-    expect({
-      realm: switched.query.realm,
-      type: switched.query.type,
-      leagues: switched.query.leagues,
-    }).toEqual({
-      realm: "poe2",
-      type: "Currency",
-      leagues: {
-        kind: "some",
-        rankBy: "Runes of Aldur",
-        others: ["Rise of the Abyssal"],
-      },
-    });
-  } finally {
-    await reader.close();
-    await store.close();
-  }
-});
-
-test("takes the Realm's first type on a Realm switch when the Realm does not offer the selected type", async () => {
-  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
-  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
-  try {
-    await syncBothRealms(store);
-
-    const essence = await reopen(
-      reader,
-      await readSelection({ reader, params: {} }),
-      {
-        kind: "type",
-        type: "Essence",
-      },
-    );
-    expect(essence.query).toMatchObject({ realm: "poe1", type: "Essence" });
-
-    const switched = await reopen(reader, essence, {
-      kind: "realm",
-      realm: "poe2",
-    });
-
-    expect({ realm: switched.query.realm, type: switched.query.type }).toEqual({
-      realm: "poe2",
-      type: "Currency",
-    });
-  } finally {
-    await reader.close();
-    await store.close();
-  }
-});
-
 test('moves "Rank by" to the first League still selected, in listing order, when the "Rank by" League is unchecked', async () => {
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
   const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
@@ -263,8 +155,8 @@ test('moves "Rank by" to the first League still selected, in listing order, when
 
     const selection = await readSelection({
       reader,
+      realm: "poe1",
       params: {
-        realm: "poe1",
         league: ["Covens", "Affliction", "Mirage"],
         rankBy: "Covens",
       },
@@ -305,7 +197,8 @@ test("selects no League once the last selected League is unchecked, so the ranki
 
     const selection = await readSelection({
       reader,
-      params: { realm: "poe1", league: "Mirage", rankBy: "Mirage" },
+      realm: "poe1",
+      params: { league: "Mirage", rankBy: "Mirage" },
     });
     expect(selection.query.leagues).toEqual({
       kind: "some",
@@ -324,6 +217,56 @@ test("selects no League once the last selected League is unchecked, so the ranki
     expect(await readRanking({ reader, query: unchecked.query })).toEqual({
       kind: "nothing-selected",
     });
+  } finally {
+    await reader.close();
+    await store.close();
+  }
+});
+
+test("writes the address after any control change under the same Realm's Exchange page with no realm parameter", async () => {
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+  const reader = connectReader({ databaseUrl: localSupabaseDatabaseUrl });
+  try {
+    await syncBothRealms(store);
+
+    const realms: readonly Realm[] = ["poe1", "poe2"];
+    for (const realm of realms) {
+      const selection = await readSelection({ reader, realm, params: {} });
+      if (selection.query.leagues.kind !== "some")
+        throw new Error(`expected default Leagues to be selected in ${realm}`);
+      const unselected = [
+        ...selection.leagues.current,
+        ...selection.leagues.ended,
+      ].find(({ checked }) => !checked);
+      if (unselected === undefined)
+        throw new Error(
+          `expected a League left out of the default selection in ${realm}`,
+        );
+      const changes: readonly SelectionChange[] = [
+        { kind: "base", base: "chaos" },
+        { kind: "type", type: REALM_TYPES[realm][1] },
+        { kind: "check", league: unselected.name },
+        { kind: "uncheck", league: selection.query.leagues.rankBy },
+        { kind: "rank-by", league: unselected.name },
+        { kind: "up-to", day: leagueDay(7) },
+        { kind: "low-volume", lowVolume: "shown" },
+        { kind: "open", item: BASE_CURRENCY_ITEMS.chaos },
+        { kind: "close" },
+      ];
+      for (const change of changes) {
+        const address = new URL(
+          selectionHref({ selection, change }),
+          "https://trading.example",
+        );
+        expect(
+          {
+            path: address.pathname,
+            realm: address.searchParams.getAll("realm"),
+          },
+          `${realm} ${change.kind}`,
+        ).toEqual({ path: `/${realm}`, realm: [] });
+      }
+    }
   } finally {
     await reader.close();
     await store.close();

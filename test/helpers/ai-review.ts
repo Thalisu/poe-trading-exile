@@ -22,6 +22,7 @@ export type FakeClaude = {
   path: string;
   wasStarted: () => boolean;
   receivedStdins: () => string[];
+  receivedSystemPrompts: () => (string | undefined)[];
 };
 
 /**
@@ -37,8 +38,9 @@ export const withoutOAuthToken = (): void => {
 
 /**
  * Plants a fake `claude` CLI that prints `answer` on stdout and `stderr` on stderr, then exits with `exitCode`
- * (0 by default), and keeps the stdin of every start (one file per start, in start order) so a test can read what
- * each run handed the reviewer.
+ * (0 by default), and keeps the stdin and the arguments of every start (one file per start, in start order) so a
+ * test can read what each run handed the reviewer. `receivedSystemPrompts` holds, per start, the text given through
+ * `--system-prompt`, or `undefined` when the start left the CLI's default system prompt in place.
  */
 export const plantFakeClaude = ({
   answer = "{}",
@@ -52,11 +54,13 @@ export const plantFakeClaude = ({
   const dir = scratchDir("fake-claude-");
   const bin = join(dir, "bin");
   const stdins = join(dir, "stdins");
+  const args = join(dir, "args");
   const marker = join(dir, "claude-was-started");
   const answerFile = join(dir, "answer");
   const stderrFile = join(dir, "stderr");
   mkdirSync(bin);
   mkdirSync(stdins);
+  mkdirSync(args);
   writeFileSync(answerFile, `${answer}\n`);
   writeFileSync(stderrFile, stderr);
   writeFileSync(
@@ -65,6 +69,7 @@ export const plantFakeClaude = ({
       "#!/bin/sh",
       `touch '${marker}'`,
       `n=$(ls '${stdins}' | wc -l)`,
+      `printf '%s\\0' "$@" > '${args}/'$(printf '%04d' "$n")`,
       `cat > '${stdins}/'$(printf '%04d' "$n")`,
       `cat '${answerFile}'`,
       `cat '${stderrFile}' >&2`,
@@ -80,6 +85,14 @@ export const plantFakeClaude = ({
       readdirSync(stdins)
         .sort()
         .map((name) => readFileSync(join(stdins, name), "utf8")),
+    receivedSystemPrompts: () =>
+      readdirSync(args)
+        .sort()
+        .map((name) => {
+          const given = readFileSync(join(args, name), "utf8").split("\0");
+          const option = given.indexOf("--system-prompt");
+          return option === -1 ? undefined : given[option + 1];
+        }),
   };
 };
 

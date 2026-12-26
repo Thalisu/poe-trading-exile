@@ -19,6 +19,7 @@ export type WorkflowJob = {
   if?: string;
   environment?: string | { name?: string; url?: string };
   "runs-on"?: unknown;
+  "timeout-minutes"?: number;
   needs?: string | string[];
   permissions?: WorkflowPermissions;
   env?: Record<string, string>;

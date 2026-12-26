@@ -1,21 +1,19 @@
-import { toBaseCurrency } from "@/lib/economy/conversion";
-import {
-  type IsoDay,
-  type ItemId,
-  type LeagueDay,
-  leagueDay,
-  type Volume,
-  volume,
-} from "@/lib/economy/types";
+import { type IsoDay, type LeagueDay, leagueDay } from "@/lib/economy/types";
 import type {
   Change,
+  Market,
   Rank,
-  RankedRow,
-  RankingQuery,
+  RankedRowOf,
   Reach,
   SeriesPoint,
+  Standing,
 } from "@/lib/ranking/contract";
-import type { PivotHistory, RankingInputs } from "@/lib/store/contract";
+import type {
+  MarketHistory,
+  MarketMeasure,
+  MarketRead,
+  MarketReading,
+} from "@/lib/ranking/market";
 
 const MS_PER_DAY = 86_400_000;
 
@@ -25,10 +23,17 @@ export function leagueDayOf(dayZero: IsoDay, day: IsoDay): LeagueDay {
   );
 }
 
-export function reachOfInputs(inputs: RankingInputs, of: LeagueDay): Reach {
-  return inputs.kind === "unstarted"
-    ? { kind: "unstarted" }
-    : reachOf(leagueDayOf(inputs.dayZero, inputs.lastDay), of);
+export function reachOfInputs<M extends Market>(
+  read: MarketRead<M>,
+  of: LeagueDay,
+): Reach {
+  switch (read.kind) {
+    case "unstarted":
+    case "base-unsynced":
+      return { kind: read.kind };
+    case "read":
+      return reachOf(leagueDayOf(read.dayZero, read.lastDay), of);
+  }
 }
 
 export function reachOf(
@@ -38,47 +43,45 @@ export function reachOf(
   return last < of ? { kind: "capped", last, of } : { kind: "full" };
 }
 
-export type LeagueTables = {
-  readonly risers: readonly RankedRow[];
-  readonly fallers: readonly RankedRow[];
-  /** Items with data in the Window that were left out of both tables for the Volume floor. */
-  readonly underFloor: ReadonlySet<ItemId>;
+export type LeagueTables<M extends Market> = {
+  readonly risers: readonly RankedRowOf<M>[];
+  readonly fallers: readonly RankedRowOf<M>[];
+  /** Where each item with data in the Window stands, by item id; `under-floor` for one left out of both tables. */
+  readonly standings: ReadonlyMap<string, Standing>;
 };
 
-/** Ranks one League's inputs into risers and fallers; null when no item has a point or the Base currency is unsynced. */
-export function rankLeague(
-  inputs: Extract<RankingInputs, { kind: "read" }>,
-  query: RankingQuery,
-): LeagueTables | null {
-  const { base } = inputs;
-  if (base.kind === "unsynced") return null;
-  const converted = inputs.items
-    .map((item) => ({
-      ...item,
-      points: toBaseCurrency({ item: item.points, base }),
-    }))
-    .filter(({ points }) => points.length > 0);
-  if (converted.length === 0) return null;
-  const all = converted.map((item) =>
-    unrankedRow(inputs.dayZero, item, query.volumeFloor),
+/** Ranks one League's read into risers and fallers; null when no item has a point. */
+export function rankLeague<M extends Market>(
+  read: Extract<MarketRead<M>, { kind: "read" }>,
+  { measure, underFloor }: Pick<MarketReading<M>, "measure" | "underFloor">,
+): LeagueTables<M> | null {
+  const held = read.items.filter(({ points }) => points.length > 0);
+  if (held.length === 0) return null;
+  const all = held.map((history) =>
+    unrankedRow(read.dayZero, history, measure),
   );
-  const isKept = (row: RankedRow) =>
-    query.lowVolume === "shown" || row.mark.kind === "normal";
-  const rows = all.filter(isKept);
-  const underFloor = new Set(
-    all.filter((row) => !isKept(row)).map((row) => row.item.itemId),
+  const isKept = (row: RankedRowOf<M>) =>
+    underFloor === "shown" || row.mark.kind === "normal";
+  const byChange = all.filter(isKept).toSorted((a, b) => b.change - a.change);
+  const risers = ranked(byChange.filter((row) => row.change >= 0));
+  const fallers = ranked(byChange.filter((row) => row.change < 0).reverse());
+  const standings = new Map<string, Standing>(
+    all.map((row) => [row.item.itemId, { kind: "under-floor" }]),
   );
-  const byChange = rows.toSorted((a, b) => b.change - a.change);
-  return {
-    risers: ranked(byChange.filter((row) => row.change >= 0)),
-    fallers: ranked(byChange.filter((row) => row.change < 0).reverse()),
-    underFloor,
-  };
+  for (const [table, rows] of [
+    ["risers", risers],
+    ["fallers", fallers],
+  ] as const) {
+    for (const { item, rank, mark } of rows) {
+      standings.set(item.itemId, { kind: "ranked", rank, table, mark });
+    }
+  }
+  return { risers, fallers, standings };
 }
 
-function seriesFromDayZero(
+function seriesFromDayZero<M extends Market>(
   dayZero: IsoDay,
-  points: PivotHistory["points"],
+  points: MarketHistory<M>["points"],
 ): SeriesPoint[] {
   const rateByDay = new Map(
     points.map((point) => [leagueDayOf(dayZero, point.day), point.rate]),
@@ -93,32 +96,38 @@ function seriesFromDayZero(
   });
 }
 
-export function unrankedRow(
+export function averageAmount<M extends Market>(
+  points: MarketHistory<M>["points"],
+): number {
+  return points.reduce((sum, point) => sum + point.amount, 0) / points.length;
+}
+
+export function unrankedRow<M extends Market>(
   dayZero: IsoDay,
-  { itemId, name, image, points }: PivotHistory,
-  volumeFloor: Volume,
-): RankedRow {
+  { item, points }: MarketHistory<M>,
+  measure: MarketMeasure<M>,
+): RankedRowOf<M> {
   const first = points[0];
   const last = points[points.length - 1];
   if (first === undefined || last === undefined)
-    throw new RangeError(`Item ${itemId} has no points`);
+    throw new RangeError(`Item ${item.itemId} has no points`);
   const firstDay = leagueDayOf(dayZero, first.day);
-  const averageVolume = volume(
-    points.reduce((sum, point) => sum + point.volume, 0) / points.length,
-  );
+  const average = averageAmount<M>(points);
   return {
-    item: { itemId, name, image },
+    ...measure.row({ average }),
+    item,
     rank: 0 as Rank,
     change: (last.rate / first.rate - 1) as Change,
-    volume: averageVolume,
     series: seriesFromDayZero(dayZero, points),
     start:
       firstDay === 0 ? { kind: "day-zero" } : { kind: "late", first: firstDay },
-    mark: averageVolume < volumeFloor ? { kind: "low" } : { kind: "normal" },
+    mark: average < measure.floor ? { kind: "low" } : { kind: "normal" },
     chips: [],
   };
 }
 
-function ranked(rows: readonly RankedRow[]): RankedRow[] {
+function ranked<M extends Market>(
+  rows: readonly RankedRowOf<M>[],
+): RankedRowOf<M>[] {
   return rows.map((row, index) => ({ ...row, rank: (index + 1) as Rank }));
 }

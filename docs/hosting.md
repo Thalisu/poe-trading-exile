@@ -2,7 +2,8 @@
 
 The site runs on Vercel, the store on Supabase Postgres, and the sync worker as the scheduled
 GitHub Actions workflow `.github/workflows/sync.yml` (ADR 0004, ADR 0006). Schema migrations are
-applied by `.github/workflows/migrate.yml` on every push to `production`.
+applied by `.github/workflows/migrate.yml` on every push to `production`, which then deploys the
+site to Vercel's production: `vercel.json` turns off Vercel's Git deployment of `production`.
 
 This file holds no password, and none belongs here. Every password lives in exactly one
 connection URL, in the store that uses it.
@@ -25,6 +26,22 @@ Supabase's connection pooler (Supavisor). Its user name is `<role>.<project-ref>
 
 The store runs every query without a named prepared statement, so the same code works behind the
 transaction pooler (the site), the session pooler (the worker) and the local database.
+
+## Production deployment
+
+The `migrate` job deploys the site with the Vercel CLI once the migrations are applied, so a Release
+reaches production only through it. It reads three secrets, each kept as an Actions secret of the
+`production` environment:
+
+| Secret              | What it holds                     | Where to get it                                                        |
+| ------------------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `VERCEL_TOKEN`      | a Vercel access token             | Vercel's **Account Settings → Tokens**, scoped to the project's team   |
+| `VERCEL_ORG_ID`     | the id of the team or the account | `orgId` in `.vercel/project.json`, written by `npx vercel@69.5.1 link` |
+| `VERCEL_PROJECT_ID` | the id of the Vercel project      | `projectId` in the same file                                           |
+
+`.vercel/` is gitignored. Store each value with `gh secret set <name> --env production`, which
+prompts for it, so it never reaches the shell history. When the token expires or is revoked, make a
+new one and replace `VERCEL_TOKEN`.
 
 ## One-time setup
 

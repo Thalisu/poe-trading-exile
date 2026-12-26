@@ -55,6 +55,12 @@
   text-wrap: balance;
 }
 
+.overview-title .tag {
+  display: inline-block;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+
 .overview-close {
   display: grid;
   place-items: center;
