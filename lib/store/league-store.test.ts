@@ -286,7 +286,8 @@ test("rankingInputs answers within one second for a League of 300 items with 100
     const elapsed = performance.now() - startedAt;
 
     expect(inputs.kind).toBe("read");
-    expect(inputs.kind === "read" ? inputs.items.length : 0).toBe(301);
+    // The 300 items, the Base and the Pivot.
+    expect(inputs.kind === "read" ? inputs.items.length : 0).toBe(302);
     const base = inputs.kind === "read" ? inputs.base : null;
     expect(base?.kind).toBe("rates");
     expect(base?.kind === "rates" ? base.points : []).toHaveLength(100);

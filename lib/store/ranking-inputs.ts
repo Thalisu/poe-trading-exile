@@ -17,6 +17,8 @@ import type {
  * One row for the whole League: every item's points come aggregated per item in SQL, because one row per (item, day)
  * made the client decode the League facts and the Base points tens of thousands of times over. Each item's points are a
  * lateral read of its own primary key range, so the cost follows the type's points whatever the planner statistics say.
+ * poe.ninja serves no history of the Pivot against itself, so the Pivot item stands at 1 on every day the Base has a
+ * rate, with the volume the Base traded against it; with the Pivot as the Base it has no points and is left out.
  */
 export async function queryRankingInputs(
   sql: postgres.Sql,
@@ -58,9 +60,10 @@ export async function queryRankingInputs(
       (select coalesce(json_agg(json_build_object('itemId', i.item_id, 'name', i.name, 'image', i.image, 'points', p.points) order by i.item_id), '[]'::json)
         from items i
         cross join lateral (
-          select json_agg(json_build_object('day', to_char(h.day, 'YYYY-MM-DD'), 'rate', h.rate, 'volume', h.volume) order by h.day) as points
+          select json_agg(json_build_object('day', to_char(h.day, 'YYYY-MM-DD'), 'rate', case when i.item_id = l.core_primary then 1 else h.rate end, 'volume', h.volume) order by h.day) as points
           from item_history h
-          where h.realm = i.realm and h.league = i.league and h.item_id = i.item_id
+          where h.realm = i.realm and h.league = i.league
+            and h.item_id = case when i.item_id = l.core_primary then ${base} else i.item_id end
             and h.pair = l.core_primary and h.day between l.day_zero and l.day_zero + ${throughDay}::int
         ) p
         where i.realm = l.realm and i.league = l.name and i.type = ${type} and p.points is not null) as items
