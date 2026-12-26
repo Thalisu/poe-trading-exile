@@ -52,11 +52,13 @@ test("pnpm gate ai-review asks the split-responsibility reviewer, handing it the
 test.each([
   {
     situation: "ends at exactly 400 lines, grown from 390",
+    path: "lib/ledger.ts",
     before: sourceOfLines(390),
     after: sourceOfLines(400),
   },
   {
     situation: "stays at 450 lines with one line edited in place",
+    path: "lib/ledger.ts",
     before: sourceOfLines(450),
     after: sourceOfLines(450).replace(
       "export const entry1 = 1;",
@@ -65,16 +67,23 @@ test.each([
   },
   {
     situation: "shrinks from 450 to 440 lines",
+    path: "lib/ledger.ts",
     before: sourceOfLines(450),
     after: sourceOfLines(440),
   },
+  {
+    situation: "is vendored agent tooling, grown from 390 to 410 lines",
+    path: ".claude/skills/impeccable/scripts/impeccable",
+    before: sourceOfLines(390),
+    after: sourceOfLines(410),
+  },
 ])(
   "pnpm gate ai-review asks only the deploy-readiness reviewer, not the split-responsibility one, on a diff where the touched file $situation",
-  async ({ before, after }) => {
+  async ({ path, before, after }) => {
     withoutOAuthToken();
     const claude = plantFakeClaude({ answer: reviewerResult("No findings.") });
-    const tree = plantTree({ "lib/ledger.ts": before });
-    const { base, head } = commitOnTop(tree, { "lib/ledger.ts": after });
+    const tree = plantTree({ [path]: before });
+    const { base, head } = commitOnTop(tree, { [path]: after });
 
     const { code, lines } = await runAiReview({ claude, tree, base, head });
 
@@ -90,3 +99,36 @@ test.each([
   },
   60_000,
 );
+
+test("pnpm gate ai-review hands the split-responsibility reviewer the project file's diff and nothing of the vendored file's, on a diff that grows both from 390 to 410 lines", async () => {
+  withoutOAuthToken();
+  const claude = plantFakeClaude({ answer: reviewerResult("No findings.") });
+  const vendoredPath = ".claude/skills/impeccable/scripts/impeccable";
+  const vendoredSourceOfLines = (count: number) =>
+    sourceOfLines(count).replaceAll("entry", "vendoredEntry");
+  const tree = plantTree({
+    [vendoredPath]: vendoredSourceOfLines(390),
+    "lib/ledger.ts": sourceOfLines(390),
+  });
+  const { base, head } = commitOnTop(tree, {
+    [vendoredPath]: vendoredSourceOfLines(410),
+    "lib/ledger.ts": sourceOfLines(410),
+  });
+
+  const { code } = await runAiReview({ claude, tree, base, head });
+
+  const [, splitResponsibility = ""] = claude.receivedStdins();
+  expect({
+    code,
+    projectDiffHandedOver:
+      splitResponsibility.includes("diff --git a/lib/ledger.ts") &&
+      splitResponsibility.includes("export const entry410 = 410;"),
+    vendoredPathHandedOver: splitResponsibility.includes(vendoredPath),
+    vendoredLinesHandedOver: splitResponsibility.includes("vendoredEntry"),
+  }).toEqual({
+    code: 0,
+    projectDiffHandedOver: true,
+    vendoredPathHandedOver: false,
+    vendoredLinesHandedOver: false,
+  });
+}, 60_000);

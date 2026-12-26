@@ -92,6 +92,8 @@ export const MARKET_COPY: {
   readonly [M in PageSelection["market"]]: {
     readonly amount: string;
     readonly amountHint: string;
+    /** The switch that shows the rows its page hides by default. */
+    readonly floorSwitch: string;
     /** The tag of a row its page hides by default, and why it does. */
     readonly low: string;
     readonly lowHint: string;
@@ -105,6 +107,7 @@ export const MARKET_COPY: {
   exchange: {
     amount: "Volume",
     amountHint: "Average daily volume over the Window",
+    floorSwitch: "Show low volume",
     low: "low volume",
     lowHint: "Traded under the volume floor over the Window",
     underFloor: "Under the volume floor",
@@ -115,6 +118,7 @@ export const MARKET_COPY: {
   stash: {
     amount: "Listings",
     amountHint: "Average daily listing count over the Window",
+    floorSwitch: "Show few listings",
     low: "few listings",
     lowHint: "Listed under the listing floor over the Window",
     underFloor: "Under the listing floor",
