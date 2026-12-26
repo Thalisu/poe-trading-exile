@@ -115,6 +115,8 @@ export function liveLeagueToDayTwo(realm: Realm): LeagueSeed {
 
 export type ItemSeed = {
   readonly itemId: string;
+  /** The item id by default. */
+  readonly name?: string;
   readonly type: EconomyType;
   readonly listed: boolean;
   readonly historySynced: boolean;
@@ -155,6 +157,8 @@ export type LeagueSeed = {
  * `itemPrefix` names the items `{itemPrefix}-{index}`, `item-{index}` by default.
  * `secondaryHistory` adds the Core secondary as one more listed, synced item with that history against the primary,
  * so the ranking can read the secondary as Base currency; the secondary then ranks among the items too.
+ * `primaryName` adds the Core primary under that name as one more listed, synced Currency item with no history, as the
+ * sync stores it: poe.ninja serves no history of the primary against itself.
  */
 export function leagueWithItems(args: {
   realm: Realm;
@@ -168,11 +172,12 @@ export function leagueWithItems(args: {
   images?: readonly string[];
   itemPrefix?: string;
   secondaryHistory?: readonly HistoryDay[];
+  primaryName?: string;
 }): LeagueSeed {
-  const secondary =
+  const { primary, secondary } =
     args.start !== undefined && args.start.kind !== "unread"
-      ? args.start.corePair.secondary
-      : corePair.secondary;
+      ? args.start.corePair
+      : corePair;
   // A relative path on poe.ninja's host, as its PoE 1 overviews return item art.
   const cdnPath = (itemId: string) => `/gen/image/${itemId}.png`;
   return {
@@ -201,6 +206,19 @@ export function leagueWithItems(args: {
               historySynced: true,
               image: cdnPath(secondary),
               history: args.secondaryHistory,
+            },
+          ]),
+      ...(args.primaryName === undefined
+        ? []
+        : [
+            {
+              itemId: primary,
+              name: args.primaryName,
+              type: "Currency" as const,
+              listed: true,
+              historySynced: true,
+              image: cdnPath(primary),
+              history: [],
             },
           ]),
     ],

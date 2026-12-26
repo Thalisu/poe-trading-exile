@@ -69,6 +69,48 @@ test("picking Chaos as Base currency recomputes every Change and sparkline in ch
     .toBeLessThan(0.5);
 });
 
+test("on PoE 2, picking Chaos as Base currency ranks the Divine Orb among the Risers with its Change in chaos, while the Divine Base currency ranks it in neither table", async ({
+  page,
+  seedLeague,
+}) => {
+  const [dayZero] = dayZeros(1);
+  const league = await seedLeague(
+    leagueWithItems({
+      realm: "poe2",
+      standing: "current",
+      listed: 2,
+      synced: 2,
+      start: known(dayZero),
+      // Rates in divine, which doubles from 100 to 200 chaos over the Window, so item-1 still falls in chaos.
+      histories: [daily([1, 1.2, 1.5, 2]), daily([1, 0.8, 0.5, 0.25])],
+      secondaryHistory: daily(
+        [100, 125, 160, 200].map((divineInChaos) => 1 / divineInChaos),
+      ),
+      primaryName: "Divine Orb",
+    }),
+  );
+  const ranking = new RankingPage(page);
+  // Every row but the chaos item's own, which ranks among them too.
+  const ranked = { hasText: /item-|Divine Orb/ };
+  const risers = ranking.rowHeaders("Risers").filter(ranked);
+  const fallers = ranking.rowHeaders("Fallers").filter(ranked);
+
+  await ranking.goto({ leagues: [league.name], rankBy: league.name }, "/poe2");
+
+  await expect(ranking.segment("Base currency", "Divine")).toBeChecked();
+  // Full lists of rows, so the Divine Orb is in neither table.
+  await expect(risers).toHaveText([/item-0/]);
+  await expect(fallers).toHaveText([/item-1/]);
+
+  await ranking.segment("Base currency", "Chaos").click();
+
+  await expect(risers).toHaveText([/item-0/, /Divine Orb/]);
+  await expect(fallers).toHaveText([/item-1/]);
+  await expect(await ranking.cell("Risers", "Divine Orb", "Change")).toHaveText(
+    "+100%",
+  );
+});
+
 test("the PoE 1 Type select lists PoE 1's types, and picking Essence ranks every Essence item of the League and no Currency item", async ({
   page,
   seedLeague,
