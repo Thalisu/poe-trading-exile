@@ -1,5 +1,6 @@
 import { matchesGlob } from "node:path";
 
+import { VENDORED_PREFIXES } from "../lib/vendored.ts";
 import type { ReviewedFile } from "./diff.ts";
 
 /** Reviewer ids in run order. */
@@ -30,6 +31,8 @@ export type Reviewer = {
   /** Repository files appended to stdin after the prompt; the reviewer runs with --tools "" and can read nothing itself. */
   readonly references: readonly string[];
   readonly scope: ReviewerScope;
+  /** Path prefixes this reviewer does not judge: their files are left out of the diff it is handed. */
+  readonly ignoredPrefixes?: readonly string[];
 };
 
 const REVIEWERS: { readonly [Id in ReviewerId]: Omit<Reviewer, "id"> } = {
@@ -62,6 +65,7 @@ const REVIEWERS: { readonly [Id in ReviewerId]: Omit<Reviewer, "id"> } = {
     prompt: "scripts/ci/ai-review/reviewers/split-responsibility.md",
     references: [],
     scope: { kind: "file-grows-past", lines: 400 },
+    ignoredPrefixes: VENDORED_PREFIXES,
   },
   "sync-resumability": {
     prompt: "scripts/ci/ai-review/reviewers/sync-resumability.md",
@@ -102,13 +106,17 @@ function meetsScope(
   }
 }
 
-/** Returns, in REVIEWER_IDS order, every reviewer whose scope the change meets: every-pull-request always; mandatory-paths when a changed path matches one of its paths; file-grows-past when a text file has more lines at head than at base and more than `lines` at head. */
+/** Returns, in REVIEWER_IDS order, every reviewer whose scope the change meets: every-pull-request always; mandatory-paths when a changed path matches one of its paths; file-grows-past when a text file has more lines at head than at base and more than `lines` at head. A file under a reviewer's `ignoredPrefixes` does not count towards its scope. */
 export function reviewersFor(
   changed: readonly ReviewedFile[],
 ): readonly Reviewer[] {
-  return REVIEWER_IDS.filter((id) =>
-    meetsScope(REVIEWERS[id].scope, changed),
-  ).map((id) => ({ id, ...REVIEWERS[id] }));
+  return REVIEWER_IDS.filter((id) => {
+    const { scope, ignoredPrefixes = [] } = REVIEWERS[id];
+    const judged = changed.filter(
+      ({ path }) => !ignoredPrefixes.some((prefix) => path.startsWith(prefix)),
+    );
+    return meetsScope(scope, judged);
+  }).map((id) => ({ id, ...REVIEWERS[id] }));
 }
 
 /** Returns one line per mandatory path, across every reviewer, that matches none of `trackedFiles`, naming the reviewer and the path, e.g. `testing-policy: mandatory path e2e/pages/** matches no tracked file`. Uses the same matcher as reviewersFor. */
