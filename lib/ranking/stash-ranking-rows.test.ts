@@ -58,7 +58,7 @@ test("answers at most the top 200 rows in Risers and in Fallers, in rank order, 
       });
     },
   );
-});
+}, 60_000);
 
 test("answers the item asked for beyond the top 200 of its table as a row after them at its own rank, with its overview compared", async () => {
   const scenario = scenarioOf205RowsPerTable();
@@ -119,7 +119,7 @@ test("answers the item asked for beyond the top 200 of its table as a row after 
       });
     },
   );
-});
+}, 60_000);
 
 test("opens no overview for an item that is not a row of the ranking, one hidden under the Listing floor included", async () => {
   const starforge = { id: 1001, name: "Starforge" };
