@@ -98,7 +98,7 @@ export type RankingInputs =
       /** The latest day the store holds for the League, any item; Day 0 when it holds none. */
       readonly lastDay: IsoDay;
       readonly base: BaseRead;
-      /** The type's items with at least one point; empty when none are synced. */
+      /** The type's items with at least one point; empty when none are synced. The Pivot itself is at rate 1 on the Base's days, with the Base's volume, and absent when it is the Base. */
       readonly items: readonly PivotHistory[];
     };
 

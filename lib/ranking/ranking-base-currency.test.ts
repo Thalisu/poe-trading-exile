@@ -323,3 +323,76 @@ test("answers that the Exalted Orb history is not synced for another selected Po
     },
   );
 });
+
+test("ranks the Pivot currency itself in the Currency ranking of another Base currency, at the inverse of the Base currency's same-day rate and with the volume the Base currency traded against the Pivot", async () => {
+  const realm: Realm = "poe2";
+  const type = "Currency";
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState: {
+        economyLeagues: [indexStateLeague(realm, "Dawn")],
+        oldEconomyLeagues: [],
+        buildLeagues: [],
+      },
+      economies: {
+        Dawn: leagueEconomy(realm, REALM_TYPES[realm], {
+          dailyRatesByItem: {
+            chaos: { rates: [0.01, 0.02, 0.005], volumes: [100, 200, 300] },
+          },
+        }),
+      },
+    },
+  };
+
+  await withSyncedLeagues(
+    { realm, scenario, leagues: ["Dawn"] },
+    async ({ reader, leagues: [dawn] }) => {
+      const answer = await readRanking({
+        reader,
+        query: {
+          realm,
+          base: "chaos",
+          type,
+          leagues: { kind: "some", rankBy: dawn, others: [] },
+          upTo: leagueDay(2),
+          lowVolume: "hidden",
+          volumeFloor: volume(50),
+        },
+      });
+
+      expect(answer.kind).toBe("ranked");
+      if (answer.kind !== "ranked") return;
+      const divineIn = (rows: typeof answer.risers) =>
+        rows
+          .filter(({ item }) => item.itemId === "divine")
+          .map(({ item, change, series, start, mark, volume }) => ({
+            name: item.name,
+            change,
+            series,
+            start,
+            mark,
+            volume,
+          }));
+      expect({
+        risers: divineIn(answer.risers),
+        fallers: divineIn(answer.fallers),
+      }).toEqual({
+        risers: [
+          {
+            name: "Divine Orb",
+            change: expect.closeTo(1),
+            series: [
+              { kind: "rate", day: 0, rate: expect.closeTo(100) },
+              { kind: "rate", day: 1, rate: expect.closeTo(50) },
+              { kind: "rate", day: 2, rate: expect.closeTo(200) },
+            ],
+            start: { kind: "day-zero" },
+            mark: { kind: "normal" },
+            volume: expect.closeTo(200),
+          },
+        ],
+        fallers: [],
+      });
+    },
+  );
+});

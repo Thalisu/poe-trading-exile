@@ -30,6 +30,8 @@ afterAll(async () => {
   await closeLocalDatabase();
 });
 
+// 60 s: passing the 200 rows a table answers takes 410 items, each synced and stored in its own transaction. That
+// seeding alone nears Vitest's default 5 s, which cut the test at random.
 test("answers at most the top 200 rows in Risers and in Fallers, in rank order, however many items of the stash type rank in each", async () => {
   const scenario = scenarioOf205RowsPerTable();
 
@@ -58,8 +60,10 @@ test("answers at most the top 200 rows in Risers and in Fallers, in rank order, 
       });
     },
   );
-});
+}, 60_000);
 
+// 60 s: passing the 200 rows a table answers takes 410 items, each synced and stored in its own transaction. That
+// seeding alone nears Vitest's default 5 s, which cut the test at random.
 test("answers the item asked for beyond the top 200 of its table as a row after them at its own rank, with its overview compared", async () => {
   const scenario = scenarioOf205RowsPerTable();
 
@@ -119,7 +123,7 @@ test("answers the item asked for beyond the top 200 of its table as a row after 
       });
     },
   );
-});
+}, 60_000);
 
 test("opens no overview for an item that is not a row of the ranking, one hidden under the Listing floor included", async () => {
   const starforge = { id: 1001, name: "Starforge" };
