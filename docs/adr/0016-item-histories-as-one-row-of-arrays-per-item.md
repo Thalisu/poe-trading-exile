@@ -7,6 +7,8 @@ The store kept one row per item, currency and day, keyed by text columns. By 202
 ## Consequences
 
 - Recording an item rewrites its whole row, so the store merges the answer with the days already stored and skips the write when nothing changed.
+- The merge reads the row it then overwrites, so recording locks the item first: two runs at once would otherwise lose each other's days.
+- Every rewrite leaves the old row dead, so autovacuum runs on both tables at 5% of dead rows instead of 20%.
 - No primary key holds the day any more: check constraints refuse arrays of different lengths and days that are not strictly ascending.
-- A query for one day across items has to unnest every item's arrays; the site only reads whole histories.
+- A query for one day across items has to open every item's arrays; the site only reads histories from **Day 0** on. The Stash ranking slices the arrays to the Window and sends them whole, because unnesting them into a value per day took two to three times as long.
 - A new day of a stored **Exchange item** is an update, so the trigger that keeps `leagues.last_day` fires on update as well as on insert.

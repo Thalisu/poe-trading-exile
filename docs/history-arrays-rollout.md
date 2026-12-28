@@ -1,7 +1,8 @@
 # Rollout of the history arrays
 
 One-off plan for taking `20261228140000_stash_history_arrays.sql` and `20261228150000_item_history_arrays.sql` (ADR 0016)
-to the hosted project, whose disk is too full to take them as they stand. Steps 1 and 2 were done on 2026-12-28. Delete this file once it is done.
+to the hosted project, whose disk is too full to take them as they stand. `20261228160000_history_autovacuum.sql`
+ships in the same Release and only changes a setting of the two new tables. Steps 1 and 2 were done on 2026-12-28. Delete this file once it is done.
 
 Rehearsed on 2026-12-28 on a local copy of production, with production's `work_mem`: 42 s, 229 MB of WAL, and
 at most 1.13 GB of database plus temporary files after step 2.
