@@ -11,6 +11,7 @@ import type {
   StashItemId,
 } from "@/lib/economy/types";
 import type { Etag } from "@/lib/poe-ninja/client";
+import { recordCurrencies } from "@/lib/store/currencies";
 import type {
   PendingStashType,
   StashPass,
@@ -76,9 +77,13 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
     },
     async divinePerExalted({ league }) {
       const rows = await sql<{ day: IsoDay; rate: Rate }[]>`
-        select to_char(day, 'YYYY-MM-DD') as day, rate from item_history
-        where realm = ${league.realm} and league = ${league.name}
-          and item_id = ${BASE_CURRENCY_ITEMS.exalted} and pair = ${BASE_CURRENCY_ITEMS.divine}
+        select to_char(d.day, 'YYYY-MM-DD') as day, d.rate
+        from items i
+        join item_history h on h.item_row_id = i.id
+        join currencies c on c.id = h.pair_id
+        cross join lateral unnest(h.days, h.rates) as d(day, rate)
+        where i.realm = ${league.realm} and i.league = ${league.name}
+          and i.item_id = ${BASE_CURRENCY_ITEMS.exalted} and c.item_id = ${BASE_CURRENCY_ITEMS.divine}
       `;
       return new Map(rows.map(({ day, rate }) => [day, rate]));
     },
@@ -217,8 +222,10 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
     },
     async recordStashItem({ league, type, itemId, answer, at, keepPending }) {
       await sql.begin(async (tx) => {
-        const [item] = await tx<{ pending: boolean; startedAt: Date }[]>`
-          select i.listed and (i.settled_at is null or i.settled_at < p.started_at) as pending,
+        const [item] = await tx<
+          { id: number; pending: boolean; startedAt: Date }[]
+        >`
+          select i.id, i.listed and (i.settled_at is null or i.settled_at < p.started_at) as pending,
             p.started_at as "startedAt"
           from stash_items i
           join stash_passes p on p.realm = i.realm and p.league = i.league
@@ -233,28 +240,33 @@ export function connectStashStore(args: { databaseUrl: string }): StashStore {
         if (answer.kind === "fresh") {
           const points = answer.value;
           if (points.length > 0) {
-            // A day in another currency is moved, not deleted: sync_writer has no delete grant.
+            const pairs = points.map((point) => point.pair);
+            const days = points.map((point) => point.day);
+            await recordCurrencies(tx, pairs);
             await tx`
-              update stash_item_history h set pair = t.pair
-              from unnest(
-                ${points.map((point) => point.pair)}::text[],
-                ${points.map((point) => point.day)}::date[]
-              ) as t(pair, day)
-              where h.realm = ${league.realm} and h.league = ${league.name} and h.type = ${type} and h.item_id = ${itemId}
-                and h.day = t.day and h.pair <> t.pair
-            `;
-            await tx`
-              insert into stash_item_history (realm, league, type, item_id, pair, day, rate, listings)
-              select ${league.realm}, ${league.name}, ${type}, ${itemId}, pair, day, rate, listings
-              from unnest(
-                ${points.map((point) => point.pair)}::text[],
-                ${points.map((point) => point.day)}::date[],
-                ${points.map((point) => point.rate)}::float8[],
-                ${points.map((point) => point.listings)}::int[]
-              ) as t(pair, day, rate, listings)
-              on conflict (realm, league, type, item_id, pair, day) do update
-              set rate = excluded.rate, listings = excluded.listings
-              where (stash_item_history.rate, stash_item_history.listings) is distinct from (excluded.rate, excluded.listings)
+              insert into stash_item_history as h (stash_item_id, days, rates, listings, pair_ids)
+              select ${item.id}::int, array_agg(day order by day), array_agg(rate order by day),
+                array_agg(listings order by day), array_agg(pair_id order by day)
+              from (
+                select t.day, t.rate, t.listings, c.id as pair_id
+                from unnest(
+                  ${pairs}::text[],
+                  ${days}::date[],
+                  ${points.map((point) => point.rate)}::float8[],
+                  ${points.map((point) => point.listings)}::int[]
+                ) as t(pair, day, rate, listings)
+                join currencies c on c.item_id = t.pair
+                union all
+                select kept.day, kept.rate, kept.listings, kept.pair_id
+                from stash_item_history stored
+                cross join lateral unnest(stored.days, stored.rates, stored.listings, stored.pair_ids)
+                  as kept(day, rate, listings, pair_id)
+                where stored.stash_item_id = ${item.id} and kept.day <> all(${days}::date[])
+              ) merged
+              on conflict (stash_item_id) do update
+              set days = excluded.days, rates = excluded.rates, listings = excluded.listings, pair_ids = excluded.pair_ids
+              where (h.days, h.rates, h.listings, h.pair_ids)
+                is distinct from (excluded.days, excluded.rates, excluded.listings, excluded.pair_ids)
             `;
           }
           await tx`
