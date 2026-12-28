@@ -1,5 +1,5 @@
 // @vitest-environment node
-import type postgres from "postgres";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, expect, test } from "vitest";
 import { leagueDay } from "@/lib/economy/types";
 import {
@@ -8,12 +8,15 @@ import {
   overviewSchema,
 } from "@/lib/poe-ninja/schemas";
 import { connectStore } from "@/lib/store/league-store";
-import { indexStateLeague, leagueEconomy } from "@/test/factories/poe-ninja";
+import {
+  currencyEconomy,
+  indexStateLeague,
+  leagueEconomy,
+} from "@/test/factories/poe-ninja";
 import { pricedDay } from "@/test/factories/priced-day";
 import {
   closeLocalDatabase,
   emptyLeagueTables,
-  localDatabase,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
 
@@ -25,44 +28,23 @@ afterAll(async () => {
   await closeLocalDatabase();
 });
 
-const BLOCKED_DEADLINE_MS = 10_000;
-
-/** Resolves once `count` backends named `applicationName` wait for a lock, whatever they wait for. */
-async function untilBlocked(
-  tx: postgres.TransactionSql,
-  { applicationName, count }: { applicationName: string; count: number },
-): Promise<void> {
-  const deadline = performance.now() + BLOCKED_DEADLINE_MS;
-  for (;;) {
-    // A transaction keeps the first pg_stat_activity it reads until that snapshot is cleared.
-    await tx`select pg_stat_clear_snapshot()`;
-    const [{ blocked }] = await tx<{ blocked: number }[]>`
-      select count(*)::int as blocked from pg_stat_activity
-      where datname = current_database() and application_name = ${applicationName}
-        and cardinality(pg_blocking_pids(pid)) > 0
-    `;
-    if (blocked === count) return;
-    if (performance.now() > deadline)
-      throw new Error(
-        `expected ${count} blocked recorders, still ${blocked} after ${BLOCKED_DEADLINE_MS} ms`,
-      );
-  }
-}
-
-/** What poe.ninja answers for Orb of Alchemy when it serves `day` alone, at `rate`. */
-function answerFor(day: string, rate: number) {
+/** What poe.ninja answers for an item when it serves `day` alone, at `rate`, against the Core pair or only `pricedIn`. */
+function answerFor(day: string, rate: number, pricedIn?: string) {
   const { Currency } = leagueEconomy("poe1", ["Currency"], {
     firstDay: day,
     dailyRatesByItem: { alch: [rate] },
   });
+  const { pairs } = Currency.details["orb-of-alchemy"];
   return {
     kind: "fresh",
-    value: detailsSchema.parse(Currency.details["orb-of-alchemy"]),
+    value: detailsSchema.parse({
+      pairs: pricedIn === undefined ? pairs : [{ ...pairs[0], id: pricedIn }],
+    }),
     etag: null,
   } as const;
 }
 
-test("two sync runs recording the same Exchange item at the same time, each with a day the other lacks, store the days of both", async () => {
+test("sync runs recording the same Exchange item at the same time, each with a day the others lack, store the days of all", async () => {
   const realm = "poe1";
   const type = "Currency";
   const at = new Date("2026-12-05T12:00:00Z");
@@ -78,30 +60,25 @@ test("two sync runs recording the same Exchange item at the same time, each with
   );
   const [{ itemId }] = overview.items;
 
-  // A name only these recorders carry, so another client's blocked backends are never counted.
-  const applicationName = `concurrent-recording-${process.pid}-${Date.now()}`;
-  const databaseUrl = new URL(localSupabaseDatabaseUrl);
-  databaseUrl.searchParams.set("application_name", applicationName);
-  const firstRun = connectStore({ databaseUrl: databaseUrl.toString() });
-  const secondRun = connectStore({ databaseUrl: databaseUrl.toString() });
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
 
   try {
-    await firstRun.recordListing({
+    await store.recordListing({
       realm,
       leagues: [{ name, standing: "current" }],
       etag: null,
     });
-    await firstRun.recordOverview({
+    await store.recordOverview({
       league,
       type,
       answer: { kind: "fresh", value: overview, etag: null },
     });
-    await firstRun.recordDayZero({
+    await store.recordDayZero({
       league,
       corePair: overview.corePair,
       dayZero: pricedDay("2026-12-01"),
     });
-    await firstRun.recordItem({
+    await store.recordItem({
       league,
       type,
       itemId,
@@ -109,47 +86,27 @@ test("two sync runs recording the same Exchange item at the same time, each with
       at,
     });
 
-    const recordings: Promise<void>[] = [];
-    try {
-      await localDatabase().begin(async (tx) => {
-        // recordItem updates the type's cursor last, so holding it stops the first run with its history written but
-        // uncommitted, and the second run then meets that uncommitted write.
-        const held = await tx`
-          select 1 from type_cursors
-          where realm = ${realm} and league = ${name} and type = ${type}
-          for update
-        `;
-        if (held.length !== 1)
-          throw new Error("expected the type to have a cursor to hold");
-        recordings.push(
-          firstRun.recordItem({
-            league,
-            type,
-            itemId,
-            answer: answerFor("2026-12-02", 20),
-            at,
-          }),
-        );
-        await untilBlocked(tx, { applicationName, count: 1 });
-        recordings.push(
-          secondRun.recordItem({
-            league,
-            type,
-            itemId,
-            answer: answerFor("2026-12-03", 30),
-            at,
-          }),
-        );
-        await untilBlocked(tx, { applicationName, count: 2 });
-      });
-    } finally {
-      await Promise.all(recordings);
-    }
+    // One run per connection of the store's pool, enough of them that some always meet.
+    const answered = Array.from({ length: 10 }, (_, run) => ({
+      day: `2026-12-${String(run + 2).padStart(2, "0")}`,
+      rate: 20 + run,
+    }));
+    await Promise.all(
+      answered.map(({ day, rate }) =>
+        store.recordItem({
+          league,
+          type,
+          itemId,
+          answer: answerFor(day, rate),
+          at,
+        }),
+      ),
+    );
 
-    const inputs = await firstRun.rankingInputs({
+    const inputs = await store.rankingInputs({
       league,
       type,
-      throughDay: leagueDay(2),
+      throughDay: leagueDay(10),
       base: overview.corePair.primary,
     });
     if (inputs.kind !== "read")
@@ -157,10 +114,94 @@ test("two sync runs recording the same Exchange item at the same time, each with
     const item = inputs.items.find((ranked) => ranked.itemId === itemId);
     expect(item?.points.map(({ day, rate }) => ({ day, rate }))).toEqual([
       { day: "2026-12-01", rate: 10 },
-      { day: "2026-12-02", rate: 20 },
-      { day: "2026-12-03", rate: 30 },
+      ...answered,
     ]);
   } finally {
-    await Promise.all([firstRun.close(), secondRun.close()]);
+    await store.close();
+  }
+});
+
+test("sync runs recording different Exchange items at the same time, all priced in a currency never stored before, store the history of each", async () => {
+  const realm = "poe1";
+  const type = "Currency";
+  const day = "2026-12-01";
+  const at = new Date("2026-12-05T12:00:00Z");
+  // Stored currencies outlive a test, so only an id of this run's own was never stored before.
+  const newCurrency = `new-currency-${randomUUID()}`;
+  const {
+    economyLeagues: [{ name }],
+  } = indexStateSchema.parse({
+    economyLeagues: [indexStateLeague(realm, "Covens")],
+    oldEconomyLeagues: [],
+  });
+  const league = { realm, name } as const;
+  const priced = Array.from({ length: 10 }, (_, index) => ({
+    id: `item-${index}`,
+    rate: 10 + index,
+  }));
+  const served = currencyEconomy(realm, {
+    extraItems: priced.map(({ id }) => ({ id, name: id, detailsId: id })),
+  })[type].overview;
+  const overview = overviewSchema.parse({
+    ...served,
+    core: { ...served.core, primary: newCurrency },
+  });
+  const recorded = priced.map(({ id, rate }) => {
+    const item = overview.items.find(({ itemId }) => itemId === id);
+    if (item === undefined) throw new Error(`expected ${id} to be listed`);
+    return { itemId: item.itemId, rate };
+  });
+
+  const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
+
+  try {
+    await store.recordListing({
+      realm,
+      leagues: [{ name, standing: "current" }],
+      etag: null,
+    });
+    await store.recordOverview({
+      league,
+      type,
+      answer: { kind: "fresh", value: overview, etag: null },
+    });
+    await store.recordDayZero({
+      league,
+      corePair: overview.corePair,
+      dayZero: pricedDay(day),
+    });
+    // Opens the pool's connections, so no run finishes while the others are still connecting.
+    await Promise.all(recorded.map(() => store.listingEtag({ realm })));
+
+    await Promise.all(
+      recorded.map(({ itemId, rate }) =>
+        store.recordItem({
+          league,
+          type,
+          itemId,
+          answer: answerFor(day, rate, newCurrency),
+          at,
+        }),
+      ),
+    );
+
+    const inputs = await store.rankingInputs({
+      league,
+      type,
+      throughDay: leagueDay(0),
+      base: overview.corePair.primary,
+    });
+    if (inputs.kind !== "read")
+      throw new Error(`expected ${name} to read, got ${inputs.kind}`);
+    expect(
+      inputs.items.map(({ itemId, points }) => ({
+        itemId,
+        points: points.map(({ day, rate }) => ({ day, rate })),
+      })),
+    ).toEqual(
+      recorded.map(({ itemId, rate }) => ({ itemId, points: [{ day, rate }] })),
+    );
+  } finally {
+    await store.close();
   }
 });

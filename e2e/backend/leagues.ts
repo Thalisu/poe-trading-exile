@@ -1,5 +1,6 @@
 import type postgres from "postgres";
 import type { StashType } from "@/lib/economy/realms";
+import { recordCurrencies } from "@/lib/store/currencies";
 import { connectStore } from "@/lib/store/league-store";
 import type { StashStore } from "@/lib/store/stash-contract";
 import { connectStashStore } from "@/lib/store/stash-store";
@@ -12,6 +13,7 @@ import type {
   LeagueName,
   ListingCount,
   Rate,
+  ItemId,
   StashItemId,
   StashVariant,
 } from "@/lib/economy/types";
@@ -51,20 +53,18 @@ function historyRows(
 
 /** Stores `rows`, each item's days later than the ones it already holds. */
 async function insertHistory(
-  sql: postgres.Sql | postgres.TransactionSql,
+  tx: postgres.TransactionSql,
   rows: ReturnType<typeof historyRows>,
 ): Promise<void> {
   if (rows.length === 0) return;
-  await sql`
-    insert into currencies (item_id)
-    select distinct pair from unnest(${rows.map(({ pair }) => pair)}::text[]) as t(pair)
-    where not exists (select 1 from currencies c where c.item_id = t.pair)
-    on conflict do nothing
-  `;
-  await sql`
+  await recordCurrencies(
+    tx,
+    rows.map(({ pair }) => pair as ItemId),
+  );
+  await tx`
     insert into item_history as h (item_row_id, pair_id, days, rates, volumes)
     select i.id, c.id, array_agg(r.day order by r.day), array_agg(r.rate order by r.day), array_agg(r.volume order by r.day)
-    from jsonb_to_recordset(${sql.json(rows)}) as r(realm text, league text, item_id text, pair text, day date, rate float8, volume float8)
+    from jsonb_to_recordset(${tx.json(rows)}) as r(realm text, league text, item_id text, pair text, day date, rate float8, volume float8)
     join items i on i.realm = r.realm and i.league = r.league and i.item_id = r.item_id
     join currencies c on c.item_id = r.pair
     group by i.id, c.id
@@ -147,7 +147,7 @@ export async function storeHistory({
   const rows = Object.entries(histories).flatMap(([itemId, days]) =>
     historyRows(seed, itemId, days),
   );
-  await insertHistory(localDatabase(), rows);
+  await localDatabase().begin((tx) => insertHistory(tx, rows));
   await changeLeagueData({ realm: seed.realm, name: seed.name, at });
 }
 

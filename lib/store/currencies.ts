@@ -6,10 +6,12 @@ export async function recordCurrencies(
   tx: postgres.TransactionSql,
   pairs: readonly ItemId[],
 ): Promise<void> {
-  // Not `on conflict do nothing`, which spends a smallint id on every call even when it inserts nothing.
+  // `on conflict` alone would spend a smallint id per pair on every call, even when it inserts nothing; it is only for
+  // another run storing the same currency at once, which `not exists` cannot see.
   await tx`
     insert into currencies (item_id)
     select distinct pair from unnest(${[...pairs]}::text[]) as t(pair)
     where not exists (select 1 from currencies c where c.item_id = t.pair)
+    on conflict (item_id) do nothing
   `;
 }
