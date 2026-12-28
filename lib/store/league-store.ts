@@ -208,12 +208,21 @@ export function connectStore(args: { databaseUrl: string }): LeagueStore {
           );
           if (points.length > 0) {
             const pairs = points.map((point) => point.pair);
+            // Locked before its history is read: another run recording the item at once would merge with days read before
+            // this one's commit, and overwrite them.
+            const [item] = await tx<{ id: number }[]>`
+              select id from items
+              where realm = ${league.realm} and league = ${league.name} and item_id = ${itemId}
+              for update
+            `;
+            if (item === undefined) {
+              throw new Error(
+                `No item ${itemId} stored for ${league.realm} League ${league.name}`,
+              );
+            }
             await recordCurrencies(tx, pairs);
             const changed = await tx`
-              with item as (
-                select id from items
-                where realm = ${league.realm} and league = ${league.name} and item_id = ${itemId}
-              ), answered as (
+              with answered as (
                 select c.id as pair_id, t.day, t.rate, t.volume
                 from unnest(
                   ${pairs}::text[],
@@ -224,7 +233,7 @@ export function connectStore(args: { databaseUrl: string }): LeagueStore {
                 join currencies c on c.item_id = t.pair
               )
               insert into item_history as h (item_row_id, pair_id, days, rates, volumes)
-              select (select id from item), pair_id, array_agg(day order by day),
+              select ${item.id}::int, pair_id, array_agg(day order by day),
                 array_agg(rate order by day), array_agg(volume order by day)
               from (
                 select pair_id, day, rate, volume from answered
@@ -232,7 +241,7 @@ export function connectStore(args: { databaseUrl: string }): LeagueStore {
                 select stored.pair_id, kept.day, kept.rate, kept.volume
                 from item_history stored
                 cross join lateral unnest(stored.days, stored.rates, stored.volumes) as kept(day, rate, volume)
-                where stored.item_row_id = (select id from item)
+                where stored.item_row_id = ${item.id}
                   and not exists (select 1 from answered a where a.pair_id = stored.pair_id and a.day = kept.day)
               ) merged
               group by pair_id
