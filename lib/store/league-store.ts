@@ -9,6 +9,7 @@ import type {
 } from "@/lib/economy/types";
 import type { Etag } from "@/lib/poe-ninja/client";
 import type { LeaguePass, LeagueStore } from "@/lib/store/contract";
+import { recordCurrencies } from "@/lib/store/currencies";
 import {
   queryLeagueProgress,
   queryLeagueReports,
@@ -206,18 +207,47 @@ export function connectStore(args: { databaseUrl: string }): LeagueStore {
             points.map((point) => ({ pair, ...point })),
           );
           if (points.length > 0) {
+            const pairs = points.map((point) => point.pair);
+            // Locked before its history is read: another run recording the item at once would merge with days read before
+            // this one's commit, and overwrite them.
+            const [item] = await tx<{ id: number }[]>`
+              select id from items
+              where realm = ${league.realm} and league = ${league.name} and item_id = ${itemId}
+              for update
+            `;
+            if (item === undefined) {
+              throw new Error(
+                `No item ${itemId} stored for ${league.realm} League ${league.name}`,
+              );
+            }
+            await recordCurrencies(tx, pairs);
             const changed = await tx`
-              insert into item_history (realm, league, item_id, pair, day, rate, volume)
-              select ${league.realm}, ${league.name}, ${itemId}, pair, day, rate, volume
-              from unnest(
-                ${points.map((point) => point.pair)}::text[],
-                ${points.map((point) => point.day)}::date[],
-                ${points.map((point) => point.rate)}::float8[],
-                ${points.map((point) => point.volume)}::float8[]
-              ) as t(pair, day, rate, volume)
-              on conflict (realm, league, item_id, pair, day) do update
-              set rate = excluded.rate, volume = excluded.volume
-              where (item_history.rate, item_history.volume) is distinct from (excluded.rate, excluded.volume)
+              with answered as (
+                select c.id as pair_id, t.day, t.rate, t.volume
+                from unnest(
+                  ${pairs}::text[],
+                  ${points.map((point) => point.day)}::date[],
+                  ${points.map((point) => point.rate)}::float8[],
+                  ${points.map((point) => point.volume)}::float8[]
+                ) as t(pair, day, rate, volume)
+                join currencies c on c.item_id = t.pair
+              )
+              insert into item_history as h (item_row_id, pair_id, days, rates, volumes)
+              select ${item.id}::int, pair_id, array_agg(day order by day),
+                array_agg(rate order by day), array_agg(volume order by day)
+              from (
+                select pair_id, day, rate, volume from answered
+                union all
+                select stored.pair_id, kept.day, kept.rate, kept.volume
+                from item_history stored
+                cross join lateral unnest(stored.days, stored.rates, stored.volumes) as kept(day, rate, volume)
+                where stored.item_row_id = ${item.id}
+                  and not exists (select 1 from answered a where a.pair_id = stored.pair_id and a.day = kept.day)
+              ) merged
+              group by pair_id
+              on conflict (item_row_id, pair_id) do update
+              set days = excluded.days, rates = excluded.rates, volumes = excluded.volumes
+              where (h.days, h.rates, h.volumes) is distinct from (excluded.days, excluded.rates, excluded.volumes)
               returning 1
             `;
             if (changed.length > 0) {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import net from "node:net";
 import { afterAll, beforeEach, expect, test } from "vitest";
-import { type EconomyType, REALM_TYPES } from "@/lib/economy/realms";
+import { REALM_TYPES } from "@/lib/economy/realms";
 import { leagueDay } from "@/lib/economy/types";
 import { connectReader } from "@/lib/store/league-reader";
 import { connectStore } from "@/lib/store/league-store";
@@ -17,9 +17,13 @@ import {
   asLoggedInSiteReader,
   closeLocalDatabase,
   emptyLeagueTables,
-  localDatabase,
   localSupabaseDatabaseUrl,
 } from "@/test/helpers/local-database";
+import {
+  seedCovensOf300Items,
+  seedCovensWithOneLargeAndOneSmallType,
+  seedTwentyLeaguesOf500Items,
+} from "@/test/helpers/large-league-seeds";
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -197,44 +201,6 @@ test("rankingInputs gives each synced item the image path poe.ninja's overview l
   }
 });
 
-/**
- * Seeds League Covens (Core pair divine/chaos, Day 0 2026-01-01) with the synced items 'divine' and 'item-1'..'item-300'
- * plus `alsoPricedInDivine`, all of `type`; every item but 'divine' gets 100 days of history in pair 'divine'.
- */
-async function seedCovensOf300Items({
-  type,
-  alsoPricedInDivine,
-}: {
-  type: EconomyType;
-  alsoPricedInDivine: string[];
-}): Promise<void> {
-  const sql = localDatabase();
-  await sql`
-    insert into leagues (realm, name, standing, core_primary, core_secondary, day_zero)
-    values ('poe1', 'Covens', 'current', 'divine', 'chaos', '2026-01-01')
-  `;
-  await sql`
-    insert into items (realm, league, item_id, details_id, type, name, history_synced_at)
-    select 'poe1', 'Covens', item_id, item_id, ${type}, item_id, now()
-    from (
-      select 'divine' as item_id
-      union all
-      select 'item-' || n from generate_series(1, 300) as n
-      union all
-      select unnest(${alsoPricedInDivine}::text[])
-    ) as seeded
-  `;
-  await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'Covens', item_id, 'divine', date '2026-01-01' + d, 1 + n + d, 10
-    from (
-      select 'item-' || n as item_id, n from generate_series(1, 300) as n
-      union all
-      select item_id, 0 from unnest(${alsoPricedInDivine}::text[]) as item_id
-    ) as priced, generate_series(0, 99) as d
-  `;
-}
-
 test("rankingInputs answers within one second for a League of 300 items with 100 days of history each", async () => {
   const [type] = REALM_TYPES.poe1;
   await seedCovensOf300Items({ type, alsoPricedInDivine: [] });
@@ -297,34 +263,6 @@ test("rankingInputs answers within one second for a League of 300 items with 100
   }
 }, 60000);
 
-/**
- * Seeds 'League 1'..'League 20' in poe1 (Core pair divine/chaos, Day 0 2026-01-01), each with the synced items
- * 'item-1'..'item-500' and 100 days of history for every item in pairs 'divine' and 'chaos', then analyzes them.
- */
-async function seedTwentyLeaguesOf500Items(): Promise<void> {
-  const [type] = REALM_TYPES.poe1;
-  const sql = localDatabase();
-  await sql`
-    insert into leagues (realm, name, standing, core_primary, core_secondary, day_zero)
-    select 'poe1', 'League ' || l, 'current', 'divine', 'chaos', '2026-01-01'
-    from generate_series(1, 20) as l
-  `;
-  await sql`
-    insert into items (realm, league, item_id, details_id, type, name, history_synced_at)
-    select 'poe1', 'League ' || l, 'item-' || n, 'item-' || n, ${type}, 'item-' || n, now()
-    from generate_series(1, 20) as l, generate_series(1, 500) as n
-  `;
-  await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'League ' || l, 'item-' || n, pair, date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 20) as l,
-      generate_series(1, 500) as n,
-      unnest(array['divine', 'chaos']) as pair,
-      generate_series(0, 99) as d
-  `;
-  await sql`analyze items, item_history`;
-}
-
 test("leagueReports answers within 50 ms for 20 Leagues of 500 items with 100 days of history on two pairs each", async () => {
   await seedTwentyLeaguesOf500Items();
   const store = connectStore({ databaseUrl: localSupabaseDatabaseUrl });
@@ -371,44 +309,6 @@ test("leagueReports read by the site as site_reader answers within 50 ms for 20 
   );
   expect(elapsed).toBeLessThan(50);
 }, 120000);
-
-/**
- * Seeds League Covens (Core pair divine/chaos, Day 0 2026-01-01) with 5,000 synced items of `largeType`, each with 100
- * days of history in pairs 'divine' and 'chaos' (one million rows), and the synced items 'ranked-1'..'ranked-5' of
- * `smallType` with 100 days of history in pair 'divine', then analyzes them.
- */
-async function seedCovensWithOneLargeAndOneSmallType({
-  largeType,
-  smallType,
-}: {
-  largeType: EconomyType;
-  smallType: EconomyType;
-}): Promise<void> {
-  const sql = localDatabase();
-  await sql`
-    insert into leagues (realm, name, standing, core_primary, core_secondary, day_zero)
-    values ('poe1', 'Covens', 'current', 'divine', 'chaos', '2026-01-01')
-  `;
-  await sql`
-    insert into items (realm, league, item_id, details_id, type, name, history_synced_at)
-    select 'poe1', 'Covens', 'large-' || n, 'large-' || n, ${largeType}, 'large-' || n, now()
-    from generate_series(1, 5000) as n
-    union all
-    select 'poe1', 'Covens', 'ranked-' || n, 'ranked-' || n, ${smallType}, 'ranked-' || n, now()
-    from generate_series(1, 5) as n
-  `;
-  await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'Covens', 'large-' || n, pair, date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 5000) as n,
-      unnest(array['divine', 'chaos']) as pair,
-      generate_series(0, 99) as d
-    union all
-    select 'poe1', 'Covens', 'ranked-' || n, 'divine', date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 5) as n, generate_series(0, 99) as d
-  `;
-  await sql`analyze items, item_history`;
-}
 
 test("rankingInputs read by the site as site_reader answers within 50 ms for a small type of a League whose other types hold a large history, and reports the League's last stored day", async () => {
   const [largeType, smallType] = REALM_TYPES.poe1;

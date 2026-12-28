@@ -1,4 +1,6 @@
+import type postgres from "postgres";
 import type { StashType } from "@/lib/economy/realms";
+import { recordCurrencies } from "@/lib/store/currencies";
 import { connectStore } from "@/lib/store/league-store";
 import type { StashStore } from "@/lib/store/stash-contract";
 import { connectStashStore } from "@/lib/store/stash-store";
@@ -11,6 +13,7 @@ import type {
   LeagueName,
   ListingCount,
   Rate,
+  ItemId,
   StashItemId,
   StashVariant,
 } from "@/lib/economy/types";
@@ -48,6 +51,28 @@ function historyRows(
   }));
 }
 
+/** Stores `rows`, each item's days later than the ones it already holds. */
+async function insertHistory(
+  tx: postgres.TransactionSql,
+  rows: ReturnType<typeof historyRows>,
+): Promise<void> {
+  if (rows.length === 0) return;
+  await recordCurrencies(
+    tx,
+    rows.map(({ pair }) => pair as ItemId),
+  );
+  await tx`
+    insert into item_history as h (item_row_id, pair_id, days, rates, volumes)
+    select i.id, c.id, array_agg(r.day order by r.day), array_agg(r.rate order by r.day), array_agg(r.volume order by r.day)
+    from jsonb_to_recordset(${tx.json(rows)}) as r(realm text, league text, item_id text, pair text, day date, rate float8, volume float8)
+    join items i on i.realm = r.realm and i.league = r.league and i.item_id = r.item_id
+    join currencies c on c.item_id = r.pair
+    group by i.id, c.id
+    on conflict (item_row_id, pair_id) do update
+    set days = h.days || excluded.days, rates = h.rates || excluded.rates, volumes = h.volumes || excluded.volumes
+  `;
+}
+
 /** Writes the League, its items and their history to the local database the `next dev` under test reads. */
 export async function insertLeague(seed: LeagueSeed): Promise<void> {
   const items = seed.items.map(
@@ -81,9 +106,7 @@ export async function insertLeague(seed: LeagueSeed): Promise<void> {
         insert into items ${tx(items, "realm", "league", "item_id", "details_id", "type", "name", "image", "listed", "history_synced_at")}
       `;
     }
-    if (history.length > 0) {
-      await tx`insert into item_history ${tx(history, "realm", "league", "item_id", "pair", "day", "rate", "volume")}`;
-    }
+    await insertHistory(tx, history);
   });
 }
 
@@ -93,7 +116,6 @@ export async function deleteLeague({
   name,
 }: Pick<LeagueSeed, "realm" | "name">): Promise<void> {
   await localDatabase().begin(async (tx) => {
-    await tx`delete from item_history where realm = ${realm} and league = ${name}`;
     await tx`delete from type_cursors where realm = ${realm} and league = ${name}`;
     await tx`delete from items where realm = ${realm} and league = ${name}`;
     await tx`delete from leagues where realm = ${realm} and name = ${name}`;
@@ -125,7 +147,7 @@ export async function storeHistory({
   const rows = Object.entries(histories).flatMap(([itemId, days]) =>
     historyRows(seed, itemId, days),
   );
-  await localDatabase()`insert into item_history ${localDatabase()(rows, "realm", "league", "item_id", "pair", "day", "rate", "volume")}`;
+  await localDatabase().begin((tx) => insertHistory(tx, rows));
   await changeLeagueData({ realm: seed.realm, name: seed.name, at });
 }
 
@@ -260,7 +282,6 @@ export async function completeStashPass({
 /** Removes every League of the Realm and every row that references them, leaving the Realm with nothing synced. */
 async function deleteRealmLeagues(realm: LeagueSeed["realm"]): Promise<void> {
   await localDatabase().begin(async (tx) => {
-    await tx`delete from item_history where realm = ${realm}`;
     await tx`delete from type_cursors where realm = ${realm}`;
     await tx`delete from items where realm = ${realm}`;
     await tx`delete from leagues where realm = ${realm}`;
