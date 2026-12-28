@@ -20,18 +20,21 @@ export async function storedHistory(league: {
   name: string;
 }): Promise<StoredHistoryRow[]> {
   const rows = await localDatabase()<StoredHistoryRow[]>`
-    select item_id as "itemId", pair, day::text as day, rate, volume
-    from item_history
-    where realm = ${league.realm} and league = ${league.name}
+    select i.item_id as "itemId", c.item_id as pair, d.day::text as day, d.rate, d.volume
+    from item_history h
+    join items i on i.id = h.item_row_id
+    join currencies c on c.id = h.pair_id
+    cross join lateral unnest(h.days, h.rates, h.volumes) as d(day, rate, volume)
+    where i.realm = ${league.realm} and i.league = ${league.name}
   `;
   return [...rows];
 }
 
-/** How many history rows are stored across every Realm and League. */
+/** How many days of history, one per item and pair, are stored across every Realm and League. */
 export async function storedHistoryRowCount(): Promise<number> {
   const [{ rows }] = await localDatabase()<
     { rows: number }[]
-  >`select count(*)::int as rows from item_history`;
+  >`select coalesce(sum(cardinality(days)), 0)::int as rows from item_history`;
   return rows;
 }
 

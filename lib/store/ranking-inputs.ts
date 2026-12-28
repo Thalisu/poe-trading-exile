@@ -45,26 +45,30 @@ export async function queryRankingInputs(
     }[]
   >`
     with l as (
-      select realm, name, core_primary, day_zero, last_day from leagues
+      select realm, name, core_primary, day_zero, last_day,
+        (select b.id from items b where b.realm = leagues.realm and b.league = leagues.name and b.item_id = ${base}) as base_row_id,
+        (select c.id from currencies c where c.item_id = leagues.core_primary) as pivot_pair_id
+      from leagues
       where realm = ${league.realm} and name = ${league.name}
     )
     select l.core_primary as pivot, to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
       to_char(coalesce(l.last_day, l.day_zero), 'YYYY-MM-DD') as "lastDay",
-      (select coalesce(json_agg(json_build_object('day', to_char(b.day, 'YYYY-MM-DD'), 'rate', b.rate, 'volume', b.volume) order by b.day), '[]'::json)
+      (select coalesce(json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'rate', d.rate, 'volume', d.volume) order by d.day), '[]'::json)
         from item_history b
-        where b.realm = l.realm and b.league = l.name and b.item_id = ${base} and b.pair = l.core_primary
-          and b.day between l.day_zero and l.day_zero + ${throughDay}::int) as "basePoints",
+        cross join lateral unnest(b.days, b.rates, b.volumes) as d(day, rate, volume)
+        where b.item_row_id = l.base_row_id and b.pair_id = l.pivot_pair_id
+          and d.day between l.day_zero and l.day_zero + ${throughDay}::int) as "basePoints",
       exists (select 1 from items bi
         where bi.realm = l.realm and bi.league = l.name and bi.item_id = ${base}
           and bi.history_synced_at is not null) as "baseSynced",
       (select coalesce(json_agg(json_build_object('itemId', i.item_id, 'name', i.name, 'image', i.image, 'points', p.points) order by i.item_id), '[]'::json)
         from items i
         cross join lateral (
-          select json_agg(json_build_object('day', to_char(h.day, 'YYYY-MM-DD'), 'rate', case when i.item_id = l.core_primary then 1 else h.rate end, 'volume', h.volume) order by h.day) as points
+          select json_agg(json_build_object('day', to_char(d.day, 'YYYY-MM-DD'), 'rate', case when i.item_id = l.core_primary then 1 else d.rate end, 'volume', d.volume) order by d.day) as points
           from item_history h
-          where h.realm = i.realm and h.league = i.league
-            and h.item_id = case when i.item_id = l.core_primary then ${base} else i.item_id end
-            and h.pair = l.core_primary and h.day between l.day_zero and l.day_zero + ${throughDay}::int
+          cross join lateral unnest(h.days, h.rates, h.volumes) as d(day, rate, volume)
+          where h.item_row_id = case when i.item_id = l.core_primary then l.base_row_id else i.id end
+            and h.pair_id = l.pivot_pair_id and d.day between l.day_zero and l.day_zero + ${throughDay}::int
         ) p
         where i.realm = l.realm and i.league = l.name and i.type = ${type} and p.points is not null) as items
     from l

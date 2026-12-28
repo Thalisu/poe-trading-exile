@@ -18,7 +18,12 @@ const STORE_TABLES = [
   "item_history",
   "realm_listings",
   "type_cursors",
+  "currencies",
 ] as const;
+
+/** A column of each table without a `realm`, for an update that is valid but for the role's missing grant. */
+const UPDATABLE_COLUMN: Partial<Record<(typeof STORE_TABLES)[number], string>> =
+  { item_history: "days", currencies: "item_id" };
 
 beforeEach(async () => {
   await emptyLeagueTables();
@@ -83,9 +88,10 @@ test("the site_reader role is refused every insert, update and delete on the sto
   const outcomes: Record<string, string> = {};
   const refusals: Record<string, string> = {};
   for (const table of STORE_TABLES) {
+    const column = UPDATABLE_COLUMN[table] ?? "realm";
     const writes = {
-      insert: `insert into ${table} select * from ${table} limit 1`,
-      update: `update ${table} set realm = realm`,
+      insert: `insert into ${table} overriding system value select * from ${table} limit 1`,
+      update: `update ${table} set ${column} = ${column}`,
       delete: `delete from ${table}`,
     };
     for (const [kind, statement] of Object.entries(writes)) {

@@ -224,14 +224,19 @@ async function seedCovensOf300Items({
       select unnest(${alsoPricedInDivine}::text[])
     ) as seeded
   `;
+  await sql`insert into currencies (item_id) values ('divine'), ('chaos') on conflict do nothing`;
   await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'Covens', item_id, 'divine', date '2026-01-01' + d, 1 + n + d, 10
+    insert into item_history (item_row_id, pair_id, days, rates, volumes)
+    select i.id, c.id, array_agg(date '2026-01-01' + d order by d), array_agg(1 + n + d order by d), array_agg(10 order by d)
     from (
       select 'item-' || n as item_id, n from generate_series(1, 300) as n
       union all
       select item_id, 0 from unnest(${alsoPricedInDivine}::text[]) as item_id
-    ) as priced, generate_series(0, 99) as d
+    ) as priced
+    join items i using (item_id)
+    join currencies c on c.item_id = 'divine',
+      generate_series(0, 99) as d
+    group by i.id, c.id
   `;
 }
 
@@ -314,13 +319,15 @@ async function seedTwentyLeaguesOf500Items(): Promise<void> {
     select 'poe1', 'League ' || l, 'item-' || n, 'item-' || n, ${type}, 'item-' || n, now()
     from generate_series(1, 20) as l, generate_series(1, 500) as n
   `;
+  await sql`insert into currencies (item_id) values ('divine'), ('chaos') on conflict do nothing`;
   await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'League ' || l, 'item-' || n, pair, date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 20) as l,
-      generate_series(1, 500) as n,
-      unnest(array['divine', 'chaos']) as pair,
+    insert into item_history (item_row_id, pair_id, days, rates, volumes)
+    select i.id, c.id, array_agg(date '2026-01-01' + d order by d), array_agg(1 + n + d order by d), array_agg(10 order by d)
+    from generate_series(1, 500) as n
+    join items i on i.item_id = 'item-' || n
+    join currencies c on c.item_id in ('divine', 'chaos'),
       generate_series(0, 99) as d
+    group by i.id, c.id
   `;
   await sql`analyze items, item_history`;
 }
@@ -397,15 +404,15 @@ async function seedCovensWithOneLargeAndOneSmallType({
     select 'poe1', 'Covens', 'ranked-' || n, 'ranked-' || n, ${smallType}, 'ranked-' || n, now()
     from generate_series(1, 5) as n
   `;
+  await sql`insert into currencies (item_id) values ('divine'), ('chaos') on conflict do nothing`;
   await sql`
-    insert into item_history (realm, league, item_id, pair, day, rate, volume)
-    select 'poe1', 'Covens', 'large-' || n, pair, date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 5000) as n,
-      unnest(array['divine', 'chaos']) as pair,
+    insert into item_history (item_row_id, pair_id, days, rates, volumes)
+    select i.id, c.id, array_agg(date '2026-01-01' + d order by d), array_agg(1 + n + d order by d), array_agg(10 order by d)
+    from generate_series(1, 5000) as n
+    join items i on i.item_id in ('large-' || n, 'ranked-' || n)
+    join currencies c on c.item_id = 'divine' or (c.item_id = 'chaos' and i.item_id like 'large-%'),
       generate_series(0, 99) as d
-    union all
-    select 'poe1', 'Covens', 'ranked-' || n, 'divine', date '2026-01-01' + d, 1 + n + d, 10
-    from generate_series(1, 5) as n, generate_series(0, 99) as d
+    group by i.id, c.id
   `;
   await sql`analyze items, item_history`;
 }
