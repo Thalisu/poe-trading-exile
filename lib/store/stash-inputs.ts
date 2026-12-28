@@ -14,18 +14,23 @@ import type {
 } from "@/lib/economy/types";
 import type { StashInputs } from "@/lib/store/stash-contract";
 
-const MS_PER_DAY = 86_400_000;
-
 type ItemRow = {
   itemId: StashItemId;
   name: string;
   variant: StashVariant | null;
   image: ImagePath | null;
-  /** Packed as arrays because a type can hold thousands of items over a long Window; days count from Day 0. */
-  points: [day: number, rate: Rate, listings: ListingCount, pairId: number][];
+  /** The four arrays are parallel, one position per day, days ascending. */
+  days: IsoDay[];
+  rates: Rate[];
+  listings: ListingCount[];
+  pairIds: number[];
 };
 
-/** One row for the whole League and type, on the model of `queryRankingInputs`. */
+/**
+ * One row for the whole League and type, on the model of `queryRankingInputs`. Each item's stored arrays are sliced to
+ * the Window and sent whole: a type can hold thousands of items, and unnesting them into a JSON value per day took two to
+ * three times as long.
+ */
 export async function queryStashInputs(
   sql: postgres.Sql,
   {
@@ -44,9 +49,9 @@ export async function queryStashInputs(
     {
       pivot: ItemId | null;
       dayZero: IsoDay | null;
-      currencyPoints: [currency: ItemId, day: number, rate: Rate][];
+      currencyPoints: [currency: ItemId, day: IsoDay, rate: Rate][];
       baseSynced: boolean;
-      /** Keyed by the id the points name their currency with; resolved here because joining it per point slows the read. */
+      /** Keyed by the id each day names its currency with; resolved here because joining it per day slows the read. */
       pairs: Record<number, ItemId>;
       items: ItemRow[];
     }[]
@@ -56,7 +61,7 @@ export async function queryStashInputs(
       where realm = ${league.realm} and name = ${league.name}
     )
     select l.core_primary as pivot, to_char(l.day_zero, 'YYYY-MM-DD') as "dayZero",
-      (select coalesce(json_agg(json_build_array(ci.item_id, d.day - l.day_zero, d.rate)), '[]'::json)
+      (select coalesce(json_agg(json_build_array(ci.item_id, d.day, d.rate)), '[]'::json)
         from items ci
         join item_history h on h.item_row_id = ci.id
         join currencies c on c.id = h.pair_id
@@ -68,16 +73,17 @@ export async function queryStashInputs(
         where bi.realm = l.realm and bi.league = l.name and bi.item_id = ${base}
           and bi.history_synced_at is not null) as "baseSynced",
       (select coalesce(json_object_agg(c.id, c.item_id), '{}'::json) from currencies c) as pairs,
-      (select coalesce(json_agg(json_build_object('itemId', i.item_id, 'name', i.name, 'variant', i.variant, 'image', i.image, 'points', p.points) order by i.item_id), '[]'::json)
+      (select coalesce(json_agg(json_build_object('itemId', i.item_id, 'name', i.name, 'variant', i.variant, 'image', i.image,
+          'days', h.days[w.first:w.last], 'rates', h.rates[w.first:w.last],
+          'listings', h.listings[w.first:w.last], 'pairIds', h.pair_ids[w.first:w.last]) order by i.item_id), '[]'::json)
         from stash_items i
+        join stash_item_history h on h.stash_item_id = i.id
+        -- width_bucket counts the days up to a date by binary search, as a check constraint keeps them ascending.
         cross join lateral (
-          select json_agg(json_build_array(d.day - l.day_zero, d.rate, d.listings, d.pair_id) order by d.day) as points
-          from stash_item_history h
-          cross join lateral unnest(h.days, h.rates, h.listings, h.pair_ids) as d(day, rate, listings, pair_id)
-          where h.stash_item_id = i.id
-            and d.day between l.day_zero and l.day_zero + ${throughDay}::int
-        ) p
-        where i.realm = l.realm and i.league = l.name and i.type = ${type} and p.points is not null) as items
+          select width_bucket(l.day_zero - 1, h.days) + 1 as first,
+            width_bucket(l.day_zero + ${throughDay}::int, h.days) as last
+        ) w
+        where i.realm = l.realm and i.league = l.name and i.type = ${type} and w.first <= w.last) as items
     from l
   `;
   if (row === undefined || row.pivot === null || row.dayZero === null)
@@ -85,46 +91,36 @@ export async function queryStashInputs(
   const { pivot, dayZero } = row;
   if (base !== pivot && !row.baseSynced) return { kind: "base-unsynced" };
 
-  const dayZeroMs = Date.parse(dayZero);
-  const days = new Map<number, IsoDay>();
-  const isoDayOf = (offset: number): IsoDay => {
-    let day = days.get(offset);
-    if (day === undefined) {
-      day = new Date(dayZeroMs + offset * MS_PER_DAY)
-        .toISOString()
-        .slice(0, 10) as IsoDay;
-      days.set(offset, day);
-    }
-    return day;
-  };
-
-  let lastOffset = 0;
-  const items = row.items.map(({ itemId, name, variant, image, points }) => ({
-    item: { itemId, name, variant, image },
-    points: points.map(([offset, rate, listings, pairId]) => {
-      lastOffset = Math.max(lastOffset, offset);
+  let lastDay = dayZero;
+  const items = row.items.map(
+    ({ itemId, name, variant, image, days, rates, listings, pairIds }) => {
+      const newestDay = days[days.length - 1];
+      if (newestDay > lastDay) lastDay = newestDay;
       return {
-        day: isoDayOf(offset),
-        rate,
-        listings,
-        pair: row.pairs[pairId],
+        item: { itemId, name, variant, image },
+        points: days.map((day, index) => ({
+          day,
+          rate: rates[index],
+          listings: listings[index],
+          pair: row.pairs[pairIds[index]],
+        })),
       };
-    }),
-  }));
+    },
+  );
   const daily = new Map<ItemId, Map<IsoDay, Rate>>();
-  for (const [currency, offset, rate] of row.currencyPoints) {
+  for (const [currency, day, rate] of row.currencyPoints) {
     let rates = daily.get(currency);
     if (rates === undefined) {
       rates = new Map();
       daily.set(currency, rates);
     }
-    rates.set(isoDayOf(offset), rate);
+    rates.set(day, rate);
   }
 
   return {
     kind: "read",
     dayZero,
-    lastDay: isoDayOf(lastOffset),
+    lastDay,
     rates: { pivot, daily },
     items,
   };
