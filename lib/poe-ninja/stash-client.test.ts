@@ -205,6 +205,71 @@ test.each([
   },
 );
 
+test("a Stash item's history that poe.ninja prices at 0 on some days answers no point for those days and keeps the points of every other day", async () => {
+  const indexState: IndexState = {
+    economyLeagues: [indexStateLeague(realm, "Covens")],
+    oldEconomyLeagues: [],
+    buildLeagues: [],
+  };
+  const [{ name }] = indexStateSchema.parse(indexState).economyLeagues;
+  const type = "UniqueWeapon";
+  const scenario: PoeNinjaScenario = {
+    [realm]: {
+      indexState,
+      economies: {},
+      stash: {
+        Covens: {
+          [type]: {
+            overview: stashOverview(realm, [
+              { id: 129648, name: "The Golden Charlatan" },
+            ]),
+            histories: {
+              "129648": [
+                { count: 1, value: 1, daysAgo: 33 },
+                { count: 1, value: 0, daysAgo: 27 },
+                { count: 1, value: 0, daysAgo: 26 },
+                { count: 1, value: 70, daysAgo: 15 },
+              ],
+            },
+          },
+        },
+      },
+    },
+  };
+  const clock = fakeClock();
+  const poeNinja = fakePoeNinjaFetch({
+    scenario,
+    clock,
+    stashHistoryHeaders: { date: "Thu, 03 Dec 2026 00:10:00 GMT" },
+  });
+  const client = createPoeNinjaClient({ fetch: poeNinja.fetch, clock });
+  const listing = await client.stashOverview({
+    league: { realm, name },
+    type,
+    etag: null,
+  });
+  if (listing.kind !== "fresh")
+    throw new Error("the stash overview was not answered fresh");
+  const [{ itemId }] = listing.value.items;
+
+  const answer = await client.stashHistory({
+    league: { realm, name },
+    type,
+    itemId,
+    lastDay: null,
+    etag: null,
+  });
+
+  expect(answer).toEqual({
+    kind: "fresh",
+    value: [
+      { day: "2026-10-31", rate: 1, listings: 1 },
+      { day: "2026-11-18", rate: 70, listings: 1 },
+    ],
+    etag: null,
+  });
+});
+
 test("a stash type poe.ninja answers as unknown is rejected with a PoeNinjaError naming the request, while a known type with no items answers an empty list", async () => {
   const indexState: IndexState = {
     economyLeagues: [indexStateLeague(realm, "Covens")],
