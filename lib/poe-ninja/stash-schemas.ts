@@ -139,22 +139,27 @@ function daysBefore(day: IsoDay, days: number): IsoDay {
     .slice(0, 10) as IsoDay;
 }
 
+/** Reads an item's history as one point per priced day; a day poe.ninja prices at 0 has no data and gets no point. */
 export function stashHistorySchema({
   countedFrom,
 }: {
   countedFrom: IsoDay;
 }): z.ZodType<readonly StashPoint[]> {
-  return z.array(
-    z
-      .object({
+  return z
+    .array(
+      z.object({
         count: z.number().int().nonnegative(),
-        value: z.number().finite().positive(),
+        value: z.number().finite().nonnegative(),
         daysAgo: z.number().int().nonnegative(),
-      })
-      .transform(({ count, value, daysAgo }): StashPoint => ({
-        day: daysBefore(countedFrom, daysAgo),
-        rate: value as Rate,
-        listings: count as ListingCount,
-      })),
-  );
+      }),
+    )
+    .transform((entries) =>
+      entries
+        .filter(({ value }) => value > 0)
+        .map(({ count, value, daysAgo }): StashPoint => ({
+          day: daysBefore(countedFrom, daysAgo),
+          rate: value as Rate,
+          listings: count as ListingCount,
+        })),
+    );
 }
